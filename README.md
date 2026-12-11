@@ -145,5 +145,8 @@ Mac 构建需要 Apple Command Line Tools/Xcode。Windows 可使用
 `windows/build_windows.ps1`（MSVC）或 `windows/build_windows.sh`（MinGW），输出
 `windows/dist/PukeyGoddessTrainer.exe`。界面协议自测方法见各平台目录说明。
 
+Mac 隔离自测命令：`"macos/dist/Pukey Goddess Trainer.app/Contents/MacOS/Trainer" --ui-self-test /tmp/trainer-ui-report.json`。
+Windows 原生构建与隔离自测记录见 [validation-windows.json](docs/validation-windows.json)；该测试未连接真实游戏。
+
 后端固定安装 10 个 Lua 文件，其中第三方 `json.lua` 保留原 MIT 头部；
 其余自主代码及安装器使用 [MIT](LICENSE)。第三方说明见 [NOTICE.md](NOTICE.md)。
