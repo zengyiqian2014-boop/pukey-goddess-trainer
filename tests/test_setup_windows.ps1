@@ -30,6 +30,21 @@ try {
         [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $repository $name),[ref]$tokens,[ref]$errors)
         Assert-True ($errors.Count -eq 0) "PowerShell syntax: $name"
     }
+    # Real .NET filesystem regression: WinPS5 used to bind the optional null
+    # backup filename as an illegal empty path when replacing an existing file.
+    $atomicPath=Join-Path $temp 'atomic 空格\existing.bin'
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($atomicPath))
+    [IO.File]::WriteAllBytes($atomicPath,[byte[]]@(17,0,255))
+    $replacement=[byte[]]@(0,255,19,42)
+    $setupModule=Get-Module WindowsSetup
+    & $setupModule { param($path,$content) Write-BacchusAtomic -Path $path -Content $content } $atomicPath $replacement
+    Assert-True ([Convert]::ToBase64String([IO.File]::ReadAllBytes($atomicPath)) -ceq [Convert]::ToBase64String($replacement)) 'Atomic replacement of existing Unicode path preserves exact bytes'
+    $locked=[IO.File]::Open($atomicPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+    try {
+        Assert-Throws { & $setupModule { param($path) Write-BacchusAtomic -Path $path -Content ([byte[]]@(99)) } $atomicPath } 'Locked destination reports replacement failure'
+    } finally { $locked.Dispose() }
+    Assert-True ([Convert]::ToBase64String([IO.File]::ReadAllBytes($atomicPath)) -ceq [Convert]::ToBase64String($replacement)) 'Failed atomic replacement retains original bytes'
+    Assert-True (@(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($atomicPath)) -Filter '.bacchus-*.tmp' -Force).Count -eq 0) 'Atomic success and failure leave no temporary files'
     $steam=Join-Path $temp 'Steam root'
     $library=Join-Path $temp 'Steam 库'
     $game=Join-Path $library 'steamapps\common\PUKEY_GODDESS_SHOT_TRICK\PUKEY_GODDESS_SHOT_TRICK\Binaries\Win64'

@@ -18,6 +18,7 @@
 #include <shellapi.h>
 #include <windowsx.h>
 #include <wincodec.h>
+#include <uxtheme.h>
 #include "TrainerCore.hpp"
 #include <array>
 #include <memory>
@@ -228,7 +229,12 @@ class App {
         SendMessageW(window,EM_SETLIMITTEXT,64,0);
     }
     void button(int page,int id,const wchar_t* name,int x,int y,int width=90) { control(page,id,L"BUTTON",name,WS_TABSTOP|BS_PUSHBUTTON,x,y,width,28); }
-    void checkbox(int page,int id,const wchar_t* name,int y) { control(page,id,L"BUTTON",name,WS_TABSTOP|BS_AUTOCHECKBOX,16,y,480,26); }
+    void checkbox(int page,int id,const wchar_t* name,int y) {
+        HWND window=control(page,id,L"BUTTON",name,WS_TABSTOP|BS_AUTOCHECKBOX,16,y,480,26);
+        // Native themed checkboxes ignore WM_CTLCOLOR text colors. Use their
+        // classic native renderer so the dark panel's white labels stay legible.
+        SetWindowTheme(window,L"",L"");
+    }
     void combo(int page,int id,Combo& target,int x,int y,int width=280) {
         target.window=control(page,id,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|CBS_HASSTRINGS|WS_VSCROLL,x,y,width,210);
         SendMessageW(target.window,CB_SETDROPPEDWIDTH,S(std::max(width,420)),0);
@@ -615,6 +621,7 @@ public:
         pill_=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,cls.lpszClassName,L"酒鬼女神 · 控制胶囊",WS_POPUP,0,0,S(72),S(228),nullptr,nullptr,instance_,this);
         if(!expanded_ || !pill_) return false;
         allow_=CreateWindowExW(0,L"BUTTON",L"允许修改 · 仅控制后续操作",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,0,0,0,0,expanded_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(Allow)),instance_,nullptr);
+        SetWindowTheme(allow_,L"",L"");
         SendMessageW(allow_,WM_SETFONT,reinterpret_cast<WPARAM>(font_),TRUE); SendMessageW(allow_,BM_SETCHECK,BST_CHECKED,0);
         controls_[Collapse]=CreateWindowExW(0,L"BUTTON",L"‹",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,0,0,expanded_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(Collapse)),instance_,nullptr);
         SendMessageW(controls_[Collapse],WM_SETFONT,reinterpret_cast<WPARAM>(bold_),TRUE);

@@ -20,7 +20,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Resource compiler failed: $LASTEXITCODE" }
     & cl.exe /nologo /std:c++17 /EHsc /utf-8 /W4 /WX /MT /O2 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 `
         TrainerWin.cpp /Fo:build\TrainerWin.obj /Fe:dist\PukeyGoddessTrainer.exe `
-        /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO build\TrainerWin.res user32.lib gdi32.lib comctl32.lib shell32.lib ole32.lib dwmapi.lib windowscodecs.lib uuid.lib
+        /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO build\TrainerWin.res user32.lib gdi32.lib comctl32.lib shell32.lib ole32.lib dwmapi.lib windowscodecs.lib uuid.lib uxtheme.lib
     if ($LASTEXITCODE -ne 0) { throw "C++ compiler failed: $LASTEXITCODE" }
     Copy-Item vendor\nlohmann\LICENSE.MIT dist\LICENSE-nlohmann-json.txt -Force
     Write-Host "Built $sourceDir\dist\PukeyGoddessTrainer.exe (MSVC /MT)"

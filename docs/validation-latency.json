@@ -1,14 +1,57 @@
 {
-  "scope": "Three read-only backend ping round trips while panel temporarily closed; macOS Apple Silicon + Wine game, not native Windows/friends PC or gameplay action timing",
-  "round_trip_ms": [
-    263.853,
-    323.074,
-    324.278
-  ],
-  "mean_ms": 303.735,
+  "scope": "Live macOS Apple Silicon + Wine game, panel closed during read-only probes. Not native Windows, gameplay action timing, or end-to-end display latency.",
+  "backend_request_poll_target_ms": 100,
+  "backend_state_target_ms": 200,
+  "frontend_state_poll_ms": 200,
+  "frontend_pending_ack_poll_ms": 50,
   "poll_observation_interval_ms": 5,
-  "backend_request_poll_target_ms": 250,
-  "backend_state_target_ms": 500,
-  "frontend_pending_ack_poll_ms": 100,
-  "game_restart_performed": false
+  "game_restart_performed": false,
+  "round_trip_ms": [
+    99.451,
+    180.425,
+    143.884
+  ],
+  "mean_ms": 141.253,
+  "publication_intervals_ms": [
+    246.95,
+    257.697,
+    237.539,
+    251.982,
+    236.205,
+    246.686,
+    253.105,
+    230.58,
+    266.747,
+    235.09,
+    233.618,
+    267.027,
+    248.988,
+    231.595,
+    249.992,
+    269.335,
+    266.254,
+    234.364,
+    244.635,
+    230.176
+  ],
+  "publication_median_ms": 246.818,
+  "publication_min_ms": 230.176,
+  "publication_max_ms": 269.335,
+  "bridge_revision": 5,
+  "f5_registered": true,
+  "f6_registered": true,
+  "baseline_500ms": {
+    "scope": "Three read-only backend ping round trips while panel temporarily closed; macOS Apple Silicon + Wine game, not native Windows/friends PC or gameplay action timing",
+    "round_trip_ms": [
+      263.853,
+      323.074,
+      324.278
+    ],
+    "mean_ms": 303.735,
+    "poll_observation_interval_ms": 5,
+    "backend_request_poll_target_ms": 250,
+    "backend_state_target_ms": 500,
+    "frontend_pending_ack_poll_ms": 100,
+    "game_restart_performed": false
+  }
 }

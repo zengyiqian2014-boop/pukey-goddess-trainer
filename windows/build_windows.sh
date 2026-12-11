@@ -10,6 +10,6 @@ mkdir -p build dist
   -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -finput-charset=UTF-8 -fexec-charset=UTF-8 \
   -municode -mwindows -static -static-libgcc -static-libstdc++ \
   TrainerWin.cpp build/TrainerWin.res.o -o dist/PukeyGoddessTrainer.exe \
-  -lcomctl32 -lshell32 -luser32 -lgdi32 -lole32 -ldwmapi -lwindowscodecs -luuid
+  -lcomctl32 -lshell32 -luser32 -lgdi32 -lole32 -ldwmapi -lwindowscodecs -luuid -luxtheme
 cp vendor/nlohmann/LICENSE.MIT dist/LICENSE-nlohmann-json.txt
 echo "Built $PUKEY_WINDOWS_SOURCE_DIR/dist/PukeyGoddessTrainer.exe"

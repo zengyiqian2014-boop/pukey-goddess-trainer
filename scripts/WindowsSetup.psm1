@@ -261,7 +261,13 @@ function Write-BacchusAtomic {
     $temporary=Join-Path ([IO.Path]::GetDirectoryName($Path)) ('.bacchus-'+[guid]::NewGuid().ToString('N')+'.tmp')
     try {
         [IO.File]::WriteAllBytes($temporary,$Content)
-        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temporary,$Path,$null) }
+        if ([IO.File]::Exists($Path)) {
+            # WinPS 5.1 converts $null to "" for a .NET string parameter.
+            # File.Replace needs an actual null backup name, not an empty path.
+            # NullString is supported by both Windows PowerShell 5.1 and PS7:
+            # https://learn.microsoft.com/dotnet/api/system.management.automation.language.nullstring
+            [IO.File]::Replace($temporary,$Path,[System.Management.Automation.Language.NullString]::Value)
+        }
         else { [IO.File]::Move($temporary,$Path) }
     } finally {
         if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
