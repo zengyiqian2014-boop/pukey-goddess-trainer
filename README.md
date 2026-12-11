@@ -16,10 +16,11 @@ Mac 版原生部分是控制面板；游戏仍通过 Wine/Sikarugir 运行，**�
 | 游戏构建 | Steam app `4150720`、public build `27229662`、UE `5.8.4`、Windows x86_64 Shipping |
 | 后端现场 | Apple Silicon M1、Wine/Sikarugir 11、D3DMetal 4 环境验证过本文列明的读回；其它环境未保证 |
 | macOS 面板 | macOS 14.6+，universal `arm64 + x86_64`；完成隔离界面/IPC 自测 |
-| Windows 面板 | Windows 10 1703+ / Windows 11 x64；通过原生 MSVC 构建和隔离协议自测，**尚无真实 Windows 游戏实机验收** |
+| Windows 面板 | Windows 10 1703+ / Windows 11 x64；通过原生 MSVC 构建、152 项原生界面检查及独立进程热键/单实例检查，**尚无真实 Windows 游戏实机验收** |
 | Intel Mac 游戏 | 面板包含 x86_64 架构；游戏兼容层未在 Intel Mac 现场验证 |
 
-Windows CI 的编译或无界面协议测试不代表实际 Windows 游戏运行验证。
+Windows 安装器在原生 WinPS 5.1 和 PowerShell 7 各通过 55 项临时目录测试；见 [安装验收](docs/validation-windows-setup.json)。
+Windows [原生界面验收](docs/validation-windows-ui.json)使用自有窗口及隔离模拟状态；CI 检查不代表实际 Windows 游戏运行验证。
 Mac 隔离界面报告见 [validation-macos.json](docs/validation-macos.json)，其中游戏请求数为零。
 
 ## 功能

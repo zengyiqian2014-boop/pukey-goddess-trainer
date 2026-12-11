@@ -1,11 +1,17 @@
 {
-  "release_version": "0.4.1",
-  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48694097787",
-  "source_commit": "d2f1aa532ce141ea6f758c473eefd58c4bb1b9cd",
-  "compiler": "Microsoft Visual C++ /MT /W4 /WX",
-  "windows_native_process_test_passed": true,
+  "release_version": "0.4.2",
+  "source_commit": "c6c9d9aa16b9de914b24800492a1abd75ad7b482",
+  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48709585745",
   "game_runtime_tested": false,
-  "native_ui_interaction_tested": false,
+  "gameplay_tested": false,
+  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48709585745/job/149729214777",
+  "compiler": "Microsoft Visual C++ C++17 /MT /W4 /WX",
+  "ok": true,
+  "windows_native_process_test_passed": true,
+  "native_ui_interaction_tested": true,
+  "native_ui_report": "validation-windows-ui.json",
+  "scope": "Windows hosted runner native build, isolated JSON protocol, own-HWND fixture UI, and separate OS hotkey registration/duplicate-instance checks. No Windows game runtime or manual gameplay acceptance.",
+  "self_test_scope": "Headless protocol only; native UI results are in the separate linked report.",
   "self_test": {
     "all_action_json_ack_roundtrips": true,
     "backend_error_not_false_success": true,
@@ -40,8 +46,23 @@
     "unrelated_ack_ignored": true,
     "valid_state_connected": true
   },
+  "process_test": {
+    "ok": true,
+    "game_runtime_tested": false,
+    "physical_keyboard_injected": false,
+    "game_requests_sent": 0,
+    "primary_process_heartbeat": true,
+    "f5_registered": true,
+    "f6_registered": true,
+    "real_duplicate_process_rejected": true,
+    "no_game_requests": true,
+    "private_localappdata": true,
+    "failures": []
+  },
   "release_executable": {
-    "sha256": "78d2048a6ae92fd674afd1323d00aead939889841dfeae7313e08819c19923f7",
-    "bytes": 682496
+    "file": "windows/dist/PukeyGoddessTrainer.exe",
+    "sha256": "9f8c65f28424e975bca6fff2e5025cb9da3e9dd154eab7edd80386f9dd981a6a",
+    "bytes": 796160,
+    "origin": "Unmodified windows-x64 artifact from this CI run"
   }
 }

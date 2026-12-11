@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "release_version": "0.4.2",
-  "source_commit": "7a94ebfc51f24ea29d29657bdd27f2fdcc92f3b0",
-  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48709203007",
-  "ci_job": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48709203007/job/149727942250",
+  "source_commit": "c6c9d9aa16b9de914b24800492a1abd75ad7b482",
+  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48709585745",
+  "ci_job": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48709585745/job/149729214302",
   "job_name": "windows_setup",
   "job_conclusion": "success",
-  "job_completed_at": "2026-12-11T03:54:19Z",
-  "curated_at": "2026-12-11T03:56:01+00:00",
+  "job_completed_at": "2026-12-11T03:57:33Z",
+  "curated_at": "2026-12-11T03:59:49+00:00",
   "evidence_source": "GitHub Actions job metadata and decoded complete job log; no local Windows execution claimed",
   "test_script": "tests/test_setup_windows.ps1",
   "runner": {
