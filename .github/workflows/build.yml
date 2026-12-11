@@ -1,0 +1,66 @@
+name: Build and verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install Lua for clean module-load checks
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lua5.4
+      - name: Verify installer behavior in temporary directories
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build native x64 capsule
+        shell: pwsh
+        run: ./windows/build_windows.ps1
+      - name: Run isolated Windows IPC tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          & ./windows/dist/PukeyGoddessTrainer.exe --self-test build/windows-self-test.json
+          if ($LASTEXITCODE -ne 0) { throw "Windows self-test failed" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-x64
+          path: |
+            windows/dist/PukeyGoddessTrainer.exe
+            build/windows-self-test.json
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build universal native capsule
+        run: ./macos/build_macos.sh
+      - name: Archive signed bundle
+        run: ditto -c -k --sequesterRsrc --keepParent 'macos/dist/Pukey Goddess Trainer.app' build-macos.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macos-universal
+          path: build-macos.zip
+          if-no-files-found: error
