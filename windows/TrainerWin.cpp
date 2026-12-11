@@ -538,6 +538,9 @@ class App {
         if(lastHotkey_[index] && now-lastHotkey_[index]<kHotkeyDuplicateWindowMs) { ++ignoredHotkeys_; return; }
         lastHotkey_[index]=now;
         if(id==kF5) toggleHide(); else showExpanded(hidden || !expanded);
+        // First native paint can be slow. Start the duplicate guard after the
+        // transition too, so painting cannot consume the burst's guard window.
+        lastHotkey_[index]=GetTickCount64();
     }
     POINT pointerPoint(HWND window,LPARAM l) const {
         POINT point{GET_X_LPARAM(l),GET_Y_LPARAM(l)}; ClientToScreen(window,&point); return point;
