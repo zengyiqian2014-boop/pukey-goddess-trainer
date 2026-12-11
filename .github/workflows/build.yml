@@ -92,10 +92,32 @@ jobs:
       - name: Run isolated native macOS UI verification
         run: |
           mkdir -p build
+          rm -f build/macos-ui-self-test.json
+          set +e
           'macos/dist/Pukey Goddess Trainer.app/Contents/MacOS/Trainer' --ui-self-test build/macos-ui-self-test.json
+          trainer_test_status=$?
+          set -e
+          python3 - "$trainer_test_status" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          exit_code = int(sys.argv[1])
+          try:
+              report = json.loads(Path("build/macos-ui-self-test.json").read_text(encoding="utf-8"))
+          except (OSError, UnicodeError, json.JSONDecodeError) as error:
+              raise SystemExit(f"macOS UI report could not be read: {error}")
+          if not isinstance(report, dict):
+              raise SystemExit("macOS UI report must be a JSON object")
+          failures = report.get("failures")
+          print(json.dumps({"exit_code": exit_code, "ok": report.get("ok"), "failures": failures}))
+          if exit_code != 0 or report.get("ok") is not True or not isinstance(failures, list) or failures:
+              raise SystemExit("macOS native UI verification failed")
+          PY
       - name: Archive signed bundle
         run: ditto -c -k --sequesterRsrc --keepParent 'macos/dist/Pukey Goddess Trainer.app' build-macos.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
         with:
           name: macos-universal
           path: |

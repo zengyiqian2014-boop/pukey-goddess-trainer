@@ -194,13 +194,14 @@ public:
     bool busy() const { return pending_ != nil; }
 
     void publishUIStatus(bool registered, NSString *error, bool expanded, bool hidden = false,
-            bool f5Registered = false, NSString *f5Error = nil) const {
-        NSDictionary *status = @{@"hotkey_registered": @(registered),
+            bool f5Registered = false, NSString *f5Error = nil, NSDictionary *windowInfo = nil) const {
+        NSMutableDictionary *status = [@{@"hotkey_registered": @(registered),
             @"hotkey_error": error ?: @"", @"expanded": @(expanded),
             @"pid": @(NSProcessInfo.processInfo.processIdentifier),
             @"hidden": @(hidden), @"f6_registered": @(registered), @"f5_registered": @(f5Registered),
             @"hotkeys_registered": @(registered && f5Registered), @"f6_error": error ?: @"", @"f5_error": f5Error ?: @"",
-            @"updated_at": @([NSDate date].timeIntervalSince1970)};
+            @"updated_at": @([NSDate date].timeIntervalSince1970)} mutableCopy];
+        if (windowInfo) [status addEntriesFromDictionary:windowInfo];
         NSData *data = [NSJSONSerialization dataWithJSONObject:status options:0 error:nil];
         if (!data) return;
         [[NSFileManager defaultManager] createDirectoryAtURL:directory_ withIntermediateDirectories:YES attributes:nil error:nil];
@@ -873,8 +874,11 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     panel.allowsKey = acceptsKey;
     panel.floatingPanel = YES;
     panel.becomesKeyOnlyIfNeeded = YES;
-    panel.level = NSStatusWindowLevel;
-    panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    // Wine's full-screen windows can sit above the ordinary status-window
+    // level. Keep this small overlay above them without activating an app.
+    panel.level = NSScreenSaverWindowLevel;
+    panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces
+        | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorCanJoinAllApplications;
     panel.hidesOnDeactivate = NO;
     panel.opaque = NO;
     panel.backgroundColor = NSColor.clearColor;
@@ -991,12 +995,21 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
 }
 
 - (void)publishUIStatus {
-    if (!_previewMode && !_selfTestMode && _client)
-        _client->publishUIStatus(_hotkeyRegistered, _hotkeyError, _expanded, _hidden, _hideHotkeyRegistered, _hideHotkeyError);
+    if (!_previewMode && !_selfTestMode && _client) {
+        NSWindow *panel = _expanded ? _window : _pillWindow;
+        NSDictionary *info = @{@"app_active":@(NSApp.isActive),@"app_hidden":@(NSApp.isHidden),
+            @"panel_visible":@(panel.visible),@"panel_on_active_space":@(panel.onActiveSpace),
+            @"panel_occlusion_visible":@((panel.occlusionState & NSWindowOcclusionStateVisible) != 0),
+            @"panel_key":@(panel.keyWindow),@"panel_level":@(panel.level),
+            @"panel_frame":NSStringFromRect(panel.frame),
+            @"panel_all_applications":@((panel.collectionBehavior & NSWindowCollectionBehaviorCanJoinAllApplications) != 0)};
+        _client->publishUIStatus(_hotkeyRegistered, _hotkeyError, _expanded, _hidden, _hideHotkeyRegistered, _hideHotkeyError, info);
+    }
 }
 
 - (void)loadAnchor {
-    NSRect visible = NSScreen.mainScreen.visibleFrame;
+    NSScreen *screen = NSScreen.mainScreen ?: NSScreen.screens.firstObject;
+    NSRect visible = screen.visibleFrame;
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     if ([defaults integerForKey:@"TrainerCompactPillPlacementVersion"] < 1) {
         _anchor = NSMakePoint(NSMinX(visible) + 4, NSMaxY(visible) - 8);
@@ -1035,7 +1048,7 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     _transitionSerial++;
     UILog([NSString stringWithFormat:@"transition begin serial=%lu source=%@ expanded=%d activate=%d", (unsigned long)_transitionSerial, source, expanded, activate]);
     @try {
-    NSScreen *screen = NSScreen.mainScreen;
+    NSScreen *screen = NSScreen.mainScreen ?: NSScreen.screens.firstObject;
     for (NSScreen *candidate in NSScreen.screens) {
         if (NSPointInRect(NSMakePoint(_anchor.x + 1, _anchor.y - 1), candidate.visibleFrame)) { screen = candidate; break; }
     }
@@ -1261,7 +1274,9 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     for (NSUInteger repeat = 0; repeat < 8; ++repeat) dispatchHotkeyEvent(1, kEventHotKeyPressed);
     BOOL repeatEdgePassed = _expanded && _transitionSerial == serial + 1;
     BOOL nonactivatingPanelPassed = (_window.styleMask & NSWindowStyleMaskNonactivatingPanel) != 0
-        && _window.becomesKeyOnlyIfNeeded && _window.canBecomeKeyWindow && !_window.canBecomeMainWindow;
+        && _window.becomesKeyOnlyIfNeeded && _window.canBecomeKeyWindow && !_window.canBecomeMainWindow
+        && (_window.collectionBehavior & NSWindowCollectionBehaviorCanJoinAllApplications) != 0
+        && _window.level >= NSScreenSaverWindowLevel;
     BOOL f6PreservesKeyFocus = !_window.keyWindow && !_pillWindow.keyWindow;
     BOOL f6PreservesFrontmost = NSApp.isActive == initiallyActive
         && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == initialFrontmostPID;
@@ -1322,6 +1337,10 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
             self->_coinsValue.enabled = YES;
             self->_coinsValue.stringValue = @"123";
             inputPassed = [self->_window makeFirstResponder:self->_coinsValue] && self->_coinsValue.currentEditor != nil;
+            // F6 deliberately leaves the keyboard with the game. Editing is a
+            // separate action: a text-field click asks this panel to become key.
+            // Request that same key focus before sending our own test key event.
+            [self->_window makeKeyWindow];
             NSText *editor = self->_coinsValue.currentEditor;
             if (inputPassed && [editor isKindOfClass:NSTextView.class]) {
                 [(NSTextView *)editor setSelectedRange:NSMakeRange(editor.string.length, 0)];
@@ -1329,7 +1348,8 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
                     timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:self->_window.windowNumber
                     context:nil characters:@"4" charactersIgnoringModifiers:@"4" isARepeat:NO keyCode:kVK_ANSI_4];
                 [self->_window sendEvent:key];
-                nativeTextInputPassed = [editor.string isEqualToString:@"1234"] && self->_coinsValue.needsPanelToBecomeKey
+                nativeTextInputPassed = [editor.string isEqualToString:@"1234"] && self->_window.keyWindow
+                    && self->_coinsValue.needsPanelToBecomeKey
                     && NSApp.isActive == initiallyActive
                     && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == initialFrontmostPID;
             }
@@ -1375,7 +1395,7 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
         gPreviewExitCode = failures.count ? 1 : 0;
         [files removeItemAtURL:self->_selfTestDirectory error:nil];
         UILog([NSString stringWithFormat:@"self test complete transitions=%lu ok=%d", (unsigned long)transitions, failures.count == 0]);
-        [NSApp terminate:nil];
+        std::exit(gPreviewExitCode);
     }];
     [[NSRunLoop mainRunLoop] addTimer:testTimer forMode:NSRunLoopCommonModes];
 }
