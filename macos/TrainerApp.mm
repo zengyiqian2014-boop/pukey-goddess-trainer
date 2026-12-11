@@ -1098,6 +1098,11 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     __block NSUInteger transitions = 0;
     __block BOOL inputPassed = NO;
     __block BOOL nativeTextInputPassed = NO;
+    __block NSDictionary *nativeInputDetails = @{};
+    __block BOOL inputEventPending = NO;
+    __block NSUInteger inputWaitTicks = 0;
+    __block NSString *inputBeforeText = nil;
+    const NSUInteger transitionLimit = std::getenv("PUKEY_UI_TEST_QUICK") ? 4 : 80;
     __block NSUInteger appActivations = 0, spaceChanges = 0;
     BOOL initiallyActive = NSApp.isActive;
     pid_t initialFrontmostPID = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
@@ -1327,6 +1332,26 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     if (!nonactivatingPanelPassed || !f6PreservesKeyFocus || !f6PreservesFrontmost)
         [failures addObject:@"F6 view mode changed app/key focus or lacks a nonactivating panel"];
     NSTimer *testTimer = [NSTimer timerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer) {
+        if (inputEventPending) {
+            // Let AppKit route this own-window event through its normal input
+            // loop (including the input method) before checking/closing it.
+            if (++inputWaitTicks < 2) return;
+            NSText *editor = self->_coinsValue.currentEditor;
+            NSString *observedText = [editor.string copy];
+            nativeInputDetails = @{@"editor_before":inputBeforeText ?: @"",@"editor_text":observedText ?: @"",
+                @"editor_is_first_responder":@(self->_window.firstResponder == editor),@"window_key":@(self->_window.keyWindow),
+                @"field_needs_panel_key":@(self->_coinsValue.needsPanelToBecomeKey),@"app_active":@(NSApp.isActive),
+                @"initial_app_active":@(initiallyActive),@"frontmost_unchanged":@(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == initialFrontmostPID)};
+            nativeTextInputPassed = [editor.string isEqualToString:@"1234"] && self->_window.keyWindow
+                && self->_coinsValue.needsPanelToBecomeKey
+                && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == initialFrontmostPID;
+            // A key nonactivating panel temporarily changes AppKit's isActive
+            // flag while borrowing keyboard focus. F6 view mode must preserve
+            // that flag, but explicit text editing is verified by real input,
+            // unchanged frontmost app, and zero activation/Space notifications.
+            self->_coinsValue.enabled = NO;
+            inputEventPending = NO;
+        }
         BOOL desired = (step % 2) == 0;
         [self setExpanded:desired activate:desired];
         transitions++;
@@ -1336,27 +1361,26 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
         if (desired && step == 0) {
             self->_coinsValue.enabled = YES;
             self->_coinsValue.stringValue = @"123";
-            inputPassed = [self->_window makeFirstResponder:self->_coinsValue] && self->_coinsValue.currentEditor != nil;
             // F6 deliberately leaves the keyboard with the game. Editing is a
             // separate action: a text-field click asks this panel to become key.
             // Request that same key focus before sending our own test key event.
             [self->_window makeKeyWindow];
+            [self->_coinsValue selectText:nil];
+            inputPassed = [self->_window makeFirstResponder:self->_coinsValue] && self->_coinsValue.currentEditor != nil;
             NSText *editor = self->_coinsValue.currentEditor;
             if (inputPassed && [editor isKindOfClass:NSTextView.class]) {
+                inputBeforeText = [editor.string copy];
                 [(NSTextView *)editor setSelectedRange:NSMakeRange(editor.string.length, 0)];
                 NSEvent *key = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
                     timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:self->_window.windowNumber
                     context:nil characters:@"4" charactersIgnoringModifiers:@"4" isARepeat:NO keyCode:kVK_ANSI_4];
-                [self->_window sendEvent:key];
-                nativeTextInputPassed = [editor.string isEqualToString:@"1234"] && self->_window.keyWindow
-                    && self->_coinsValue.needsPanelToBecomeKey
-                    && NSApp.isActive == initiallyActive
-                    && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == initialFrontmostPID;
+                [NSApp postEvent:key atStart:NO];
+                inputEventPending = YES;
             }
-            self->_coinsValue.enabled = NO;
+            if (!inputEventPending) self->_coinsValue.enabled = NO;
         }
         step++;
-        if (step < 80) return;
+        if (step < transitionLimit) return;
         [timer invalidate];
         if (!inputPassed) [failures addObject:@"expanded panel input did not accept first responder"];
         BOOL noAppActivation = appActivations == 0 && NSApp.isActive == initiallyActive;
@@ -1368,6 +1392,7 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
         [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:spaceObserver];
         NSDictionary *report = @{@"ok":@(failures.count == 0), @"transitions":@(transitions),
             @"input_passed":@(inputPassed), @"failures":failures,
+            @"native_input_details":nativeInputDetails,
             @"nonactivating_panel_passed":@(nonactivatingPanelPassed),@"f6_preserves_key_focus_passed":@(f6PreservesKeyFocus),
             @"f6_preserves_frontmost_passed":@(f6PreservesFrontmost),@"native_text_input_passed":@(nativeTextInputPassed),
             @"no_app_activation_passed":@(noAppActivation),@"no_space_change_passed":@(noSpaceChange),

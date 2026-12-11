@@ -1,0 +1,15 @@
+{
+  "release_version": "0.4.4",
+  "installed_build": "9",
+  "source_commit": "521ca03d3c7d9907ec3007ea09b2f2395ee52069",
+  "date": "2026-12-11",
+  "evidence_type": "explicit local user acceptance report, separate from isolated native UI tests",
+  "platform_scope": "macOS with the existing Wine game wrapper",
+  "user_confirmed": {
+    "f6_panel_appears": true,
+    "game_fullscreen_preserved": true
+  },
+  "frame_rate_or_latency_measured": false,
+  "windows_game_runtime_tested": false,
+  "privacy": "No screenshots, process IDs, account details or game state included."
+}

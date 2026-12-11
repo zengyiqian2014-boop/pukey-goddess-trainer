@@ -22,7 +22,7 @@ def common(target: Path) -> None:
     (target / "docs").mkdir()
     for name in ("RELEASE_NOTES_0.4.4.md", "LIMITATIONS.md", "validation-macos.json",
                  "validation-windows.json", "validation-windows-ui.json", "validation-windows-setup.json",
-                 "validation-level.json", "validation-latency.json", "capsule-macos.png", "panel-macos.png"):
+                 "validation-level.json", "validation-latency.json", "validation-macos-live.json", "capsule-macos.png", "panel-macos.png"):
         if (ROOT / "docs" / name).is_file():
             shutil.copy2(ROOT / "docs" / name, target / "docs" / name)
 
