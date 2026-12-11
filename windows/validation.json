@@ -1,6 +1,6 @@
 {
-  "recorded_at": "2026-12-11T01:52:25+00:00",
-  "version": "0.4.1",
+  "recorded_at": "2026-12-11T03:43:02+00:00",
+  "version": "0.4.2",
   "cross_compile": {
     "passed": true,
     "compiler": "x86_64-w64-mingw32-g++ (GCC) 15.2.0",
@@ -37,10 +37,12 @@
       "api-ms-win-crt-string-l1-1-0.dll",
       "api-ms-win-crt-time-l1-1-0.dll",
       "api-ms-win-crt-utility-l1-1-0.dll",
+      "ole32.dll",
       "SHELL32.dll",
       "USER32.dll"
     ],
-    "requires_mingw_runtime_dlls": false
+    "requires_mingw_runtime_dlls": false,
+    "includes_native_ui_self_test": true
   },
   "host_core_self_test": {
     "all_action_json_ack_roundtrips": true,
@@ -99,8 +101,8 @@
   },
   "files": {
     "TrainerWin.cpp": {
-      "sha256": "f6499d70a35b79bc9de96b83b32acdb9fae08b38f3827e8d57ee2361b7c38190",
-      "bytes": 43513
+      "sha256": "61c2c86b488a2ab5bba4168340efcf341f71a6a760495c3c094678a17b61f4c5",
+      "bytes": 52087
     },
     "TrainerCore.hpp": {
       "sha256": "6705a2a06cf4decf5be7451a7281a0e976165a5f8ebab4b04e9b74dbc42226be",
@@ -115,9 +117,82 @@
       "bytes": 1076
     },
     "dist/PukeyGoddessTrainer.exe": {
-      "sha256": "a66e2f3370a9e57074b9d3c9c711950f6bcea0f6ff9edbd11ac470a8f6c22216",
-      "bytes": 16516017
+      "sha256": "50cf469581eee3a9c1522e22bdc4b2768951ecc69668911040153491892ee98d",
+      "bytes": 16698306
+    },
+    "TrainerUiSelfTest.inc": {
+      "sha256": "b4b41b3781b96a3c3a960d2b95741805c35ef052477875c7b10a222df64d6ea3",
+      "bytes": 25379
+    },
+    "build_windows.ps1": {
+      "sha256": "b1ac2e3a8f302b6577c6a10b4becbc9bd83cbbd2bf110583cb722e6b484408b3",
+      "bytes": 1939
+    },
+    "build_windows.sh": {
+      "sha256": "ca1e0e330a5af232a87c289119f34e58c6fdd150eb6849d65c034741e144c930",
+      "bytes": 840
+    },
+    "TrainerWin.rc": {
+      "sha256": "21cb663972cc9af5201f00a5f732844334853d2005f047cd6254b417c09d963c",
+      "bytes": 549
+    },
+    "app.manifest": {
+      "sha256": "eb908e9fa48ba6a230b1470b16fdd1c88bf762ce0c5e8dc3f73eb614b22db64f",
+      "bytes": 1064
+    },
+    "README.md": {
+      "sha256": "677cba5464bf12520d4c75c4ff091595027aad17b640b74f7288c97af08eb000",
+      "bytes": 5786
     }
   },
-  "minimum_windows_version": "Windows 10 1703 / Windows 11 x64"
+  "minimum_windows_version": "Windows 10 1703 / Windows 11 x64",
+  "native_ui_self_test": {
+    "mode": "--ui-self-test REPORT",
+    "source": "windows/TrainerUiSelfTest.inc (same production App HWND/control instances)",
+    "native_windows_execution": "pending Windows CI; not executable natively on macOS host",
+    "game_runtime_tested": false,
+    "manual_desktop_acceptance": false,
+    "physical_global_hotkeys_tested": false,
+    "coverage": [
+      "own WM_HOTKEY F5/F6 duplicate burst dispatch",
+      "capsule mouse-up click and drag separation",
+      "real native tab keyboard focus and scroll reachability",
+      "all action JSON request/ACK routes through native controls",
+      "signed integer cup range -99..99",
+      "capability and rule fine capability gates",
+      "matching/wrong/error/late ACK and unknown timeout",
+      "three checkbox failure rollback and backend snapshot correction",
+      "level queue confirmation without fake current level",
+      "live/effective, missing and stale capsule readings",
+      "PNG of own HWNDs only via PrintWindow/WM_PRINT and WIC",
+      "own independent ACK timer message path, unchanged state snapshot while ACK is processed"
+    ],
+    "isolation": [
+      "fresh temporary IPC fixture only",
+      "no production mutex",
+      "no global hotkey registration",
+      "no tray icon",
+      "no user configuration access",
+      "no external input injection or third-party UI automation"
+    ],
+    "report": "build/windows-ui-self-test.json",
+    "images": "build/windows-ui-self-test-images/*.png",
+    "dependencies": [
+      "Windows system windowscodecs.lib",
+      "Windows system uuid.lib"
+    ],
+    "strict_cross_compile_passed": true
+  },
+  "production_polling": {
+    "interval_ms": 200,
+    "state_and_ack_same_tick": false,
+    "ack_poll_ms": 50,
+    "ack_poll_busy_only": true,
+    "idle_ack_json_reads": false,
+    "ack_refresh_only_when_reply_received": true,
+    "ack_does_not_scan_game_or_read_state": true,
+    "values_source": "backend native snapshot; no frontend interpolation or estimation",
+    "ui_fixture_values_and_protocol_unchanged": true,
+    "latency_note": "Configured intervals are not zero latency or an end-to-end guarantee; backend processing, publication, I/O and OS scheduling also contribute."
+  }
 }

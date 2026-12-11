@@ -1,13 +1,13 @@
 # 酒鬼女神修改器 · Pukey Goddess Trainer
 
-**0.4.1 预览版**，用于《PUKEY GODDESS SHOT TRICK / 酒鬼女神的酒诡》的本地单人游戏。
+**0.4.2 预览版**，用于《PUKEY GODDESS SHOT TRICK / 酒鬼女神的酒诡》的本地单人游戏。
 提供 Windows Win32 界面、macOS 原生面板与共用 UE4SS Lua 后端。
 
 [下载预览版](https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/releases) ·
-[版本限制](docs/LIMITATIONS.md) · [发布说明](docs/RELEASE_NOTES_0.4.1.md) · [许可](LICENSE)
+[版本限制](docs/LIMITATIONS.md) · [发布说明](docs/RELEASE_NOTES_0.4.2.md) · [许可](LICENSE)
 
 Mac 版原生部分是控制面板；游戏仍通过 Wine/Sikarugir 运行，**不是游戏的 macOS 移植版**。
-本包不包含游戏、UE4SS、Wine、D3DMetal、Steam 或玩家存档。
+本包不包含游戏、Wine、D3DMetal、Steam 或玩家存档。Windows 一键包附官方 UE4SS v4.0.0 最小离线前置及原许可；安装前校验固定文件清单与 SHA256。
 
 ## 验证范围
 
@@ -58,26 +58,30 @@ Mac 隔离界面报告见 [validation-macos.json](docs/validation-macos.json)，
 ## 安装前
 
 1. 确认游戏本身能够运行，并自行保留需要的存档备份。安装/更新后端前退出游戏。
-2. 自行安装 [官方 UE4SS v4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0)。本安装器只支持已有 UE4SS，不下载或替换其 DLL。
-3. 找到 `PUKEY_GODDESS_SHOT_TRICK-Win64-Shipping.exe` 所在的 **Win64 文件夹**。
-   该文件夹下应已有 `ue4ss/UE4SS.dll`。Wine 中还需让官方 UE4SS 代理 DLL 能正常加载；常见配置是 `dwmapi=n,b`。
-4. 准备 Python 3.9+。以下命令在解压后的项目根目录运行；路径请替换为自己的目录。
+2. Windows 请完整解压一键包，保留 `scripts`、`backend`、`third-party` 文件夹，不要只取 EXE。向导可发现 Steam 库，也可选择 Steam 库或游戏安装目录；**无需 Python**。
+3. Mac/Wine 或 Python 安装方式需已有 [官方 UE4SS v4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0)，并找到 Shipping.exe 所在的 **Win64 文件夹**。该目录应有 `dwmapi.dll` 与 `ue4ss/UE4SS.dll`；Wine 中常用代理覆盖为 `dwmapi=n,b`。
+4. 只有 Mac/Python 命令安装方式需要 Python 3.9+；路径请替换为自己的目录。
 
-安装器只复制固定白名单 Lua、许可说明并启用 `BacchusTrainer`，创建空通信目录。
-它不启动/结束进程，不修改游戏画质、Wine 配置、注册表或存档。
+后端安装器复制固定白名单 Lua、许可说明并启用 `BacchusTrainer`，创建通信目录；受支持构建另写选关版本标记。
+Windows 向导只在前置缺失时从本包已校验清单安装 UE4SS；已有完整运行时和配置保留。它不下载软件、不启动/结束进程，不修改游戏画质、Wine 配置、注册表或存档。
 
 ## Windows
 
-在 PowerShell 中运行：
+完整解压 Windows 下载包后，双击 **安装修改器.cmd**。向导发现游戏后可直接安装；没有自动发现时，选择自己的 Steam 库或游戏文件夹即可，无需手工拼 Win64 长路径。
+已有不同版本或其它 Mod 的 `dwmapi.dll` 会明确报告冲突，向导不会覆盖它。写入前按完整 Shipping 路径检查游戏是否运行；运行中会停止配置，请自行退出该游戏后重试。
+必需 VC DLL 优先检查游戏 Win64，再检查系统目录；缺失时明确报告“配置未完成”，请自行打开 [Microsoft 官方 v14 x64 安装器](https://aka.ms/vc14/vc_redist.x64.exe)补齐组件。仅缺注册记录而 DLL 齐全时不阻止安装。本向导不下载或静默安装组件，不更改安全软件；[微软说明](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist/)。
+
+启动游戏，先双击 **检查连接.cmd** 确认握手，再打开 `PukeyGoddessTrainer.exe`。诊断检查新鲜状态、后端版本及功能开关，在支持时发送只读 `ping`，等同 ID 的 `pong` 确认游戏循环确实响应；不执行调酒、发卡或进度写入。面板正在运行或刚退出、以及用户操作尚未确认时均不发 ping；如需握手，只关闭修改器面板，保留游戏运行，稍等 5 秒重试。旧后端只检查状态并提示更新，超时不会当成成功。
+
+需要命令行只读检查时，在解压目录的 PowerShell 运行：
 
 ```powershell
-$GameWin64 = 'D:\SteamLibrary\steamapps\common\PUKEY_GODDESS_SHOT_TRICK\PUKEY_GODDESS_SHOT_TRICK\Binaries\Win64'
-py -3 scripts\install_backend.py --game-dir $GameWin64 --dry-run
-py -3 scripts\install_backend.py --game-dir $GameWin64
-py -3 scripts\install_backend.py --game-dir $GameWin64 --check
+$GameFolder = 'D:\SteamLibrary'
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup_windows.ps1 -GameDir $GameFolder -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup_windows.ps1 -GameDir $GameFolder -Check
 ```
 
-启动游戏，再打开 `PukeyGoddessTrainer.exe`。默认连接 `C:\codex_trainer`。
+默认连接 `C:\codex_trainer`。`-DryRun` / `-Check` 不写文件，也不发送 ping。
 外置胶囊建议配合游戏的**无边框窗口/窗口化全屏**使用；独占全屏可能盖住外置窗口。
 Windows EXE 是未商业代码签名的预览构建。
 如果安装目录权限不足，先确认自己对游戏 Mod 目录和通信目录具有写入权限。

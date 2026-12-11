@@ -16,9 +16,8 @@ local ROOT = "/Script/Bacchus."
 local UNAVAILABLE = "请先进入对局，等待酒杯和双方角色加载完成"
 local revealEnabled = false
 local signatureCache = {}
-local cachedMain, cachedAbility, cachedProgress
-local cachedViewport, discoveryWorld, lastDiscoveryScan = nil, nil, -math.huge
-local discoveredMains, discoveredViewports = {}, {}
+local cachedAbility, cachedProgress
+local cachedEngine, discoveryWorld
 local discoveryDiagnostics = {}
 local actorSource = "unavailable"
 
@@ -195,116 +194,57 @@ local function text(value, fallback)
     return fallback
 end
 
-local function mainUsable(object)
-    return valid(object, ROOT .. "BCS_MainGameSubsystem")
-        and valid(read(object, "Player"), ROOT .. "BCS_Drinker_Player")
-        and valid(read(object, "Bartender"), ROOT .. "BCS_Drinker_Bartender")
-end
-
+-- Only the active engine viewport supplies the world. The canonical getter
+-- establishes ownership; MainGameSubsystem:GetWorld need not be exposed to Lua.
+-- Missing worlds/subsystems are normal during travel and preparation: wait.
 local function getMain()
-    local diag = {source="unavailable", candidates={}}
+    local diag = {source="unavailable", route="GameViewport.World/GetWorldSubsystem"}
     discoveryDiagnostics = diag
-    local function name(object)
-        if not objectValid(object) then return nil end
-        local ok, value=pcall(function() return object:GetFullName() end)
-        return ok and value or nil
+    local function unavailable(reason)
+        cachedAbility = nil
+        diag.failed = reason
+        return nil
     end
-    local function worldOf(object)
-        if not objectValid(object) then return nil end
-        local ok, value=pcall(function() return object:GetWorld() end)
-        value=unwrap(value)
-        return ok and valid(value) and value or nil
-    end
-    local function viewportWorld(viewport)
-        if not valid(viewport,"/Script/Engine.GameViewportClient") then return nil end
-        local world=read(viewport,"World")
-        if valid(world,"/Script/Engine.World") then
-            cachedViewport=viewport
-            diag.viewport,diag.world=name(viewport),name(world)
-            return world
+    if not valid(cachedEngine) then
+        cachedEngine = nil
+        if type(FindFirstOf)=="function" then
+            for _,class in ipairs({"GameEngine","Engine"}) do
+                local ok,engine=pcall(FindFirstOf,class)
+                if ok and valid(engine) then cachedEngine=engine;break end
+            end
         end
     end
-    local world=viewportWorld(cachedViewport)
-    if not world and type(FindFirstOf)=="function" then
-        for _,class in ipairs({"GameEngine","Engine"}) do
-            local ok,engine=pcall(FindFirstOf,class)
-            if ok and valid(engine) then world=viewportWorld(read(engine,"GameViewport")) end
-            if world then break end
-        end
+    if not cachedEngine then discoveryWorld=nil;return unavailable("engine_not_ready") end
+    local viewport=read(cachedEngine,"GameViewport")
+    if not valid(viewport,"/Script/Engine.GameViewportClient") then
+        discoveryWorld=nil;return unavailable("active_viewport_not_ready")
     end
-    if not world then
-        for _,viewport in pairs(findAll("GameViewportClient")) do
-            world=viewportWorld(viewport)
-            if world then break end
-        end
-    end
-    local function acceptable(candidate)
-        if not valid(candidate,ROOT.."BCS_MainGameSubsystem") then return false end
-        local ownerWorld=worldOf(candidate)
-        return world==nil or sameObject(ownerWorld,world)
-    end
-    if world and not sameObject(discoveryWorld,world) then
-        discoveryWorld,cachedMain,cachedAbility=world,nil,nil
-        discoveredMains,discoveredViewports={},{}
-        lastDiscoveryScan=-math.huge
-    end
-    if acceptable(cachedMain) then diag.source="cached_current_world";diag.main=name(cachedMain);return cachedMain end
-    -- Captured native signature: GetWorldSubsystem(ContextObject, Class).
-    if world and signature("/Script/Engine.SubsystemBlueprintLibrary:GetWorldSubsystem",
+    local world=read(viewport,"World")
+    if not valid(world,"/Script/Engine.World") then discoveryWorld=nil;return unavailable("active_world_not_ready") end
+    diag.viewport,diag.world=Wrappers.fullName(viewport),Wrappers.fullName(world)
+    if not sameObject(discoveryWorld,world) then discoveryWorld,cachedAbility=world,nil end
+    if not signature("/Script/Engine.SubsystemBlueprintLibrary:GetWorldSubsystem",
         {ContextObject="ObjectProperty",Class="ClassProperty",ReturnValue="ObjectProperty"}) then
-        local ok,library=pcall(StaticFindObject,"/Script/Engine.Default__SubsystemBlueprintLibrary")
-        local cok,class=pcall(StaticFindObject,ROOT.."BCS_MainGameSubsystem")
-        local libraryValid=ok and objectValid(library)
-        if libraryValid and cok and valid(class) then
-            local got,candidate=call(library,"GetWorldSubsystem",world,class)
-            diag.canonical_getter_ok=got
-            if got and acceptable(candidate) then
-                cachedMain=candidate;diag.source="GameViewport.World/GetWorldSubsystem";diag.main=name(candidate)
-                return candidate
-            elseif not got then diag.canonical_error=tostring(candidate):sub(1,512) end
-        end
+        return unavailable("canonical_getter_signature")
     end
-    for _,candidate in pairs(findAll("BCS_MainGameSubsystem")) do
-        if acceptable(candidate) then cachedMain=candidate;diag.source="FindAllOf_current_world";diag.main=name(candidate);return candidate end
+    local ok,library=pcall(StaticFindObject,"/Script/Engine.Default__SubsystemBlueprintLibrary")
+    local cok,class=pcall(StaticFindObject,ROOT.."BCS_MainGameSubsystem")
+    if not ok or not objectValid(library) or not cok or not valid(class) then
+        return unavailable("canonical_getter_objects")
     end
-    -- Rare fallback only: short-name lookup may miss derived classes. Cache a
-    -- full name/ancestry scan instead of walking GUObjectArray every second.
-    if type(ForEachUObject)=="function" and os.time()-lastDiscoveryScan>=15 then
-        lastDiscoveryScan=os.time();discoveredMains,discoveredViewports={},{}
-        local count=0
-        local ok,errorMessage=pcall(function()
-            ForEachUObject(function(object)
-                count=count+1
-                local n=name(object) or ""
-                if n:find("MainGameSubsystem",1,true) and valid(object,ROOT.."BCS_MainGameSubsystem") then
-                    discoveredMains[#discoveredMains+1]=object
-                elseif n:find("ViewportClient",1,true) and valid(object,"/Script/Engine.GameViewportClient") then
-                    discoveredViewports[#discoveredViewports+1]=object
-                end
-            end)
-        end)
-        diag.full_scan_ok,diag.full_scan_objects=ok,count
-        if not ok then diag.full_scan_error=tostring(errorMessage):sub(1,512) end
-    end
-    if not world then
-        for _,viewport in ipairs(discoveredViewports) do world=viewportWorld(viewport);if world then break end end
-    end
-    local matches={}
-    for _,candidate in ipairs(discoveredMains) do
-        if acceptable(candidate) then matches[#matches+1]=candidate end
-        if #diag.candidates<8 then diag.candidates[#diag.candidates+1]={name=name(candidate),world=name(worldOf(candidate)),actors_ready=mainUsable(candidate)} end
-    end
-    if #matches==1 then
-        cachedMain=matches[1];diag.source="cached_UObject_scan";diag.main=name(cachedMain)
-        return cachedMain
-    end
-    diag.matching_candidates=#matches
+    local got,candidate=call(library,"GetWorldSubsystem",world,class)
+    diag.canonical_getter_ok=got
+    if not got then diag.canonical_error=tostring(candidate):sub(1,160);return unavailable("canonical_getter_failed") end
+    if not valid(candidate,ROOT.."BCS_MainGameSubsystem") then return unavailable("current_world_subsystem_not_ready") end
+    diag.source,diag.ownership,diag.main="GameViewport.World/GetWorldSubsystem","canonical_context",Wrappers.fullName(candidate)
+    return candidate
 end
 
 local function drinkers(main)
     if not main then actorSource="unavailable";return nil, nil end
     local player, opponent = read(main, "Player"), read(main, "Bartender")
     local directValid=valid(player,ROOT.."BCS_Drinker_Player") and valid(opponent,ROOT.."BCS_Drinker_Bartender")
+    if not directValid then actorSource="current_world_actors_not_ready";return nil,nil end
     if not signature(ROOT .. "BCS_MainGameStateAbility:GetDrinkerPlayer", {ReturnValue="ObjectProperty"})
         or not signature(ROOT .. "BCS_MainGameStateAbility:GetDrinkerBartender", {ReturnValue="ObjectProperty"}) then
         actorSource="subsystem_reflected_actors"

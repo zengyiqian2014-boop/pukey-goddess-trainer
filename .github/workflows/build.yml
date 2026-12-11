@@ -44,6 +44,15 @@ jobs:
           $test = Start-Process -FilePath ./windows/dist/PukeyGoddessTrainer.exe -ArgumentList '--self-test','build/windows-self-test.json' -Wait -PassThru
           if (Test-Path build/windows-self-test.json) { Get-Content build/windows-self-test.json }
           if ($test.ExitCode -ne 0) { throw "Windows self-test failed: $($test.ExitCode)" }
+      - name: Exercise the native capsule and every control with isolated fixtures
+        shell: pwsh
+        run: |
+          $test = Start-Process -FilePath ./windows/dist/PukeyGoddessTrainer.exe -ArgumentList '--ui-self-test','build/windows-ui-self-test.json' -Wait -PassThru
+          if (Test-Path build/windows-ui-self-test.json) { Get-Content build/windows-ui-self-test.json }
+          if ($test.ExitCode -ne 0) { throw "Windows UI self-test failed: $($test.ExitCode)" }
+      - name: Verify real OS hotkey registration and duplicate process protection
+        shell: pwsh
+        run: ./tests/test_windows_process.ps1 -TrainerExe windows/dist/PukeyGoddessTrainer.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -51,7 +60,26 @@ jobs:
           path: |
             windows/dist/PukeyGoddessTrainer.exe
             build/windows-self-test.json
+            build/windows-ui-self-test.json
+            build/windows-process-self-test.json
+            build/windows-ui-self-test-images/*.png
           if-no-files-found: error
+
+  windows_setup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify the fixed official offline runtime
+        shell: pwsh
+        run: python scripts/prepare_ue4ss_runtime.py
+      - name: Test setup with Windows PowerShell 5.1
+        shell: powershell
+        run: ./tests/test_setup_windows.ps1
+      - name: Test setup with PowerShell 7
+        shell: pwsh
+        run: ./tests/test_setup_windows.ps1
 
   macos:
     runs-on: macos-latest
@@ -61,10 +89,16 @@ jobs:
           persist-credentials: false
       - name: Build universal native capsule
         run: ./macos/build_macos.sh
+      - name: Run isolated native macOS UI verification
+        run: |
+          mkdir -p build
+          'macos/dist/Pukey Goddess Trainer.app/Contents/MacOS/Trainer' --ui-self-test build/macos-ui-self-test.json
       - name: Archive signed bundle
         run: ditto -c -k --sequesterRsrc --keepParent 'macos/dist/Pukey Goddess Trainer.app' build-macos.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos-universal
-          path: build-macos.zip
+          path: |
+            build-macos.zip
+            build/macos-ui-self-test.json
           if-no-files-found: error

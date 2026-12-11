@@ -12,6 +12,7 @@ local FILES = {
     response = ROOT .. "response.json",
 }
 local FEATURE = {
+    ping = "ping", -- Internal read-only operation; never dispatch a game handler.
     coins = "coins", alcohol = "alcohol", give_card = "cards",
     max_health = "max_health", reveal = "reveal", level = "level",
     max_alcohol = "max_alcohol", hand_limit = "hand_limit",
@@ -22,6 +23,7 @@ local FEATURE = {
     card_alcohol_unlock = "card_alcohol_unlock",
 }
 local REQUEST_LIMIT, OUTPUT_LIMIT = 16384, 262144
+local POLL_INTERVAL_MS, STATE_PUBLISH_TICKS = 100, 2
 
 local function message(value, fallback)
     local text = type(value) == "string" and value or fallback
@@ -191,7 +193,7 @@ function M.start(handlers)
     local controller = { active = true }
     local responses, last_raw, pending_response = {}, nil, nil
     local snapshot, verified, status_ok, status_message = {}, {}, false, "正在读取游戏状态"
-    local ticks_since_state, busy, queued, loop_handle = 4, false, false, nil
+    local ticks_since_state, busy, queued, loop_handle = STATE_PUBLISH_TICKS - 1, false, false, nil
 
     local function refresh_status()
         local ok, result, verification = pcall(handlers.status)
@@ -217,8 +219,12 @@ function M.start(handlers)
     local function capabilities()
         local available = {}
         for action, key in pairs(FEATURE) do
-            available[key] = status_ok and verified[key] == true
-                and type(handlers[action]) == "function"
+            if action == "ping" then
+                available.ping = status_ok
+            else
+                available[key] = status_ok and verified[key] == true
+                    and type(handlers[action]) == "function"
+            end
         end
         return available
     end
@@ -230,6 +236,7 @@ function M.start(handlers)
             if type(key) == "string" then state[key] = value end
         end
         state.protocol = 1
+        state.state_update_interval_ms = POLL_INTERVAL_MS * STATE_PUBLISH_TICKS
         state.ready = status_ok and snapshot.ready ~= false
         state.features = capabilities()
         state.verified_features = state.features
@@ -283,18 +290,28 @@ function M.start(handlers)
             return
         end
         local id = valid_request_id(request.id) and request.id or nil
-        if id and responses[id] then
-            pending_response = responses[id]
-            flush_response()
-            return
-        end
         local clean, validation_error = sanitize(request)
         if not clean then
             respond(id, FEATURE[request.action] and request.action or nil,
                 false, validation_error, "invalid_request")
             return
         end
+        -- Validate the whole request before considering an ID-cache hit. An
+        -- invalid action/protocol must never inherit an earlier successful ACK.
+        if responses[clean.id] then
+            pending_response = responses[clean.id]
+            flush_response()
+            return
+        end
         refresh_status()
+        if clean.action == "ping" then
+            -- A readable status is sufficient: ping checks the bridge even if
+            -- gameplay itself is not ready. File publication alone is not a pass.
+            respond(clean.id, "ping", status_ok,
+                status_ok and "通信与状态读取正常" or "通信已连通，但" .. status_message,
+                status_ok and "pong" or "unavailable")
+            return
+        end
         local key = FEATURE[clean.action]
         if not status_ok or verified[key] ~= true or type(handlers[clean.action]) ~= "function" then
             respond(id, clean.action, false, "该功能尚未完成游戏内验证，当前不可用", "unavailable")
@@ -314,8 +331,9 @@ function M.start(handlers)
         local ok, err = pcall(function()
             poll_request()
             ticks_since_state = ticks_since_state + 1
-            -- At most one state publication per five 200 ms polling callbacks.
-            if ticks_since_state >= 5 then
+            -- Read current native values five times per second; never reuse a
+            -- previous publication as a fresh reading.
+            if ticks_since_state >= STATE_PUBLISH_TICKS then
                 ticks_since_state = 0
                 publish_state()
             end
@@ -337,9 +355,9 @@ function M.start(handlers)
 
     local scheduled, result = pcall(function()
         if modern_timer then
-            return LoopInGameThreadWithDelay(200, tick)
+            return LoopInGameThreadWithDelay(POLL_INTERVAL_MS, tick)
         end
-        return LoopAsync(200, function()
+        return LoopAsync(POLL_INTERVAL_MS, function()
             if not controller.active then return true end
             if queued or busy then return false end
             queued = true

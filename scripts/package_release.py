@@ -2,12 +2,13 @@
 """Package allowlisted release files; never reads a game installation."""
 from pathlib import Path
 import hashlib
+import json
 import shutil
 import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 DIST = ROOT / "dist"
 
 
@@ -19,8 +20,9 @@ def common(target: Path) -> None:
     (target / "scripts").mkdir()
     shutil.copy2(ROOT / "scripts/install_backend.py", target / "scripts/install_backend.py")
     (target / "docs").mkdir()
-    for name in ("RELEASE_NOTES_0.4.1.md", "LIMITATIONS.md", "validation-macos.json",
-                 "validation-windows.json", "validation-level.json", "capsule-macos.png", "panel-macos.png"):
+    for name in ("RELEASE_NOTES_0.4.2.md", "LIMITATIONS.md", "validation-macos.json",
+                 "validation-windows.json", "validation-windows-ui.json", "validation-windows-setup.json",
+                 "validation-level.json", "validation-latency.json", "capsule-macos.png", "panel-macos.png"):
         if (ROOT / "docs" / name).is_file():
             shutil.copy2(ROOT / "docs" / name, target / "docs" / name)
 
@@ -39,6 +41,25 @@ def main() -> None:
     shutil.copy2(ROOT / "windows/dist/PukeyGoddessTrainer.exe", win / "PukeyGoddessTrainer.exe")
     (win / "third-party").mkdir()
     shutil.copy2(ROOT / "windows/vendor/nlohmann/LICENSE.MIT", win / "third-party/nlohmann-LICENSE.MIT")
+    for name in ("安装修改器.cmd", "检查连接.cmd"):
+        shutil.copy2(ROOT / name, win / name)
+    for name in ("setup_windows.ps1", "WindowsSetup.psm1"):
+        shutil.copy2(ROOT / "scripts" / name, win / "scripts" / name)
+    runtime = ROOT / "third-party/ue4ss-v4.0.0"
+    manifest = json.loads((runtime / "manifest.json").read_text())
+    allowed_runtime = {"dwmapi.dll", "ue4ss/UE4SS.dll", "ue4ss/UE4SS-settings.ini",
+                       "ue4ss/UE4SS_SDK_Backends/UE4SS.json", "ue4ss/UE4SS-LICENSE-MIT.txt"}
+    if len(manifest["files"]) != 5 or {item["path"] for item in manifest["files"]} != allowed_runtime:
+        raise SystemExit("Offline runtime file allowlist mismatch")
+    runtime_target = win / "third-party/ue4ss-v4.0.0"
+    for entry in manifest["files"]:
+        payload = (runtime / entry["path"]).read_bytes()
+        if hashlib.sha256(payload).hexdigest() != entry["sha256"]:
+            raise SystemExit("Offline UE4SS runtime hash mismatch")
+        target = runtime_target / entry["path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(payload)
+    shutil.copy2(runtime / "manifest.json", runtime_target / "manifest.json")
     mac_zip = DIST / f"PukeyGoddessTrainer-macOS-universal-v{VERSION}.zip"
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(mac / "Pukey Goddess Trainer.app")], check=True)
     subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(mac), str(mac_zip)], check=True)

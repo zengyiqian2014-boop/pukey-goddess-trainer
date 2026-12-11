@@ -17,6 +17,7 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <windowsx.h>
+#include <wincodec.h>
 #include "TrainerCore.hpp"
 #include <array>
 #include <memory>
@@ -24,8 +25,12 @@
 using trainer::Json;
 namespace fs = std::filesystem;
 namespace {
-constexpr UINT kTick = 1, kTrayMessage = WM_APP + 1;
+constexpr UINT kTick = 1, kAckTickTimer = 2, kTrayMessage = WM_APP + 1;
+constexpr UINT kRefreshMilliseconds = 200;
+constexpr UINT kAckPollMilliseconds = 50;
+constexpr char kVersion[] = "0.4.2";
 constexpr int kF5 = 1, kF6 = 2;
+constexpr ULONGLONG kHotkeyDuplicateWindowMs = 180;
 constexpr COLORREF kBackground = RGB(10,16,22), kText = RGB(229,233,236), kMuted = RGB(164,173,181), kTeal = RGB(79,222,207);
 
 std::wstring wide(const std::string& s) {
@@ -110,6 +115,52 @@ struct Combo {
 struct ControlPosition { HWND window; int x,y,width,height; };
 struct Page { HWND window=nullptr; std::vector<ControlPosition> controls; int contentHeight=0,scroll=0; };
 
+template<class T> struct ComOwner {
+    T* value=nullptr;
+    ~ComOwner() { if(value) value->Release(); }
+    T** out() { return &value; }
+    T* operator->() const { return value; }
+};
+// The only pixels read by this helper belong to the supplied, owned HWND.
+// It never asks for the desktop/screen DC or enumerates other applications.
+bool saveOwnWindowPng(HWND window,const fs::path& path,std::string& error) {
+    RECT rect{}; if(!IsWindow(window) || !GetClientRect(window,&rect) || rect.right<=0 || rect.bottom<=0) { error="invalid own HWND"; return false; }
+    HDC source=GetDC(window); if(!source) { error="own HWND GetDC failed"; return false; }
+    HDC memory=CreateCompatibleDC(source); HBITMAP bitmap=CreateCompatibleBitmap(source,rect.right,rect.bottom);
+    ReleaseDC(window,source);
+    if(!memory || !bitmap) { if(memory) DeleteDC(memory); if(bitmap) DeleteObject(bitmap); error="own bitmap allocation failed"; return false; }
+    HGDIOBJ old=SelectObject(memory,bitmap); PatBlt(memory,0,0,rect.right,rect.bottom,BLACKNESS);
+    BOOL printed=PrintWindow(window,memory,PW_CLIENTONLY);
+    if(!printed) SendMessageW(window,WM_PRINT,reinterpret_cast<WPARAM>(memory),PRF_CLIENT|PRF_CHILDREN|PRF_ERASEBKGND);
+    SelectObject(memory,old); DeleteDC(memory);
+    HRESULT initialized=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    bool uninitialize=SUCCEEDED(initialized),saved=false;
+    {
+        ComOwner<IWICImagingFactory> factory; ComOwner<IWICBitmap> image;
+        ComOwner<IWICStream> stream; ComOwner<IWICBitmapEncoder> encoder; ComOwner<IWICBitmapFrameEncode> frame;
+        ComOwner<IWICFormatConverter> converted;
+        HRESULT hr=CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_IWICImagingFactory,reinterpret_cast<void**>(factory.out()));
+        if(SUCCEEDED(hr)) hr=factory->CreateBitmapFromHBITMAP(bitmap,nullptr,WICBitmapIgnoreAlpha,image.out());
+        if(SUCCEEDED(hr)) hr=factory->CreateStream(stream.out());
+        if(SUCCEEDED(hr)) hr=stream->InitializeFromFilename(path.c_str(),GENERIC_WRITE);
+        if(SUCCEEDED(hr)) hr=factory->CreateEncoder(GUID_ContainerFormatPng,nullptr,encoder.out());
+        if(SUCCEEDED(hr)) hr=encoder->Initialize(stream.value,WICBitmapEncoderNoCache);
+        if(SUCCEEDED(hr)) hr=encoder->CreateNewFrame(frame.out(),nullptr);
+        if(SUCCEEDED(hr)) hr=frame->Initialize(nullptr);
+        if(SUCCEEDED(hr)) hr=frame->SetSize(static_cast<UINT>(rect.right),static_cast<UINT>(rect.bottom));
+        WICPixelFormatGUID format=GUID_WICPixelFormat24bppBGR;
+        if(SUCCEEDED(hr)) hr=frame->SetPixelFormat(&format);
+        if(SUCCEEDED(hr)) hr=factory->CreateFormatConverter(converted.out());
+        if(SUCCEEDED(hr)) hr=converted->Initialize(image.value,format,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom);
+        if(SUCCEEDED(hr)) hr=frame->WriteSource(converted.value,nullptr);
+        if(SUCCEEDED(hr)) hr=frame->Commit();
+        if(SUCCEEDED(hr)) hr=encoder->Commit();
+        saved=SUCCEEDED(hr); if(!saved) error="own-window PNG HRESULT "+std::to_string(static_cast<long>(hr));
+    }
+    if(uninitialize) CoUninitialize();
+    DeleteObject(bitmap); return saved;
+}
+
 class App {
     HINSTANCE instance_;
     trainer::IpcClient ipc_;
@@ -133,6 +184,9 @@ class App {
     std::array<std::wstring,3> glasses_{{L"左 —",L"中 —",L"右 —"}};
     std::wstring ruleFieldKey_;
     int currentPage_=0;
+    bool uiTest_=false;
+    std::array<ULONGLONG,2> lastHotkey_{{0,0}};
+    std::size_t transitionCount_=0,ignoredHotkeys_=0;
 
     int S(int value) const { return MulDiv(value,static_cast<int>(dpi_),96); }
     void enable(int id,bool value) { auto i=controls_.find(id); if(i!=controls_.end()) EnableWindow(i->second,value); }
@@ -232,6 +286,18 @@ class App {
         for (const auto& child:page.controls) MoveWindow(child.window,S(child.x),S(child.y)-page.scroll,S(child.width),S(child.height),TRUE);
         InvalidateRect(page.window,nullptr,TRUE);
     }
+    void revealFocusedControl() {
+        if(!expanded || hidden) return;
+        HWND focus=GetFocus(); auto& page=pages_[static_cast<std::size_t>(currentPage_)];
+        if(!focus || !IsChild(page.window,focus)) return;
+        RECT field{},client{}; GetWindowRect(focus,&field); MapWindowPoints(nullptr,page.window,reinterpret_cast<POINT*>(&field),2); GetClientRect(page.window,&client);
+        if(field.top<S(4)) scroll(page,page.scroll+field.top-S(4));
+        else if(field.bottom>client.bottom-S(4)) scroll(page,page.scroll+field.bottom-client.bottom+S(4));
+    }
+    void processNativeMessage(MSG& message) {
+        if(!IsWindowVisible(expanded_) || !IsDialogMessageW(expanded_,&message)) { TranslateMessage(&message); DispatchMessageW(&message); }
+        if(message.message==WM_KEYDOWN && message.wParam==VK_TAB) revealFocusedControl();
+    }
     void layout() {
         RECT box{}; GetClientRect(expanded_,&box);
         MoveWindow(allow_,S(24),S(115),S(490),S(28),TRUE);
@@ -243,10 +309,12 @@ class App {
         RECT pill{}; GetClientRect(pill_,&pill); SetWindowRgn(pill_,CreateRoundRectRgn(0,0,pill.right+1,pill.bottom+1,S(72),S(72)),TRUE);
     }
     void saveAnchor() {
+        if(uiTest_) return;
         std::string error; trainer::writeAtomic(configDirectory()/"ui.json",{{"anchor_x",anchor_.x},{"anchor_y",anchor_.y}},error);
     }
     void loadAnchor() {
         RECT work{}; SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0); anchor_={work.left+S(6),work.top+S(8)};
+        if(uiTest_) return;
         auto saved=trainer::readJson(configDirectory()/"ui.json");
         if(saved && trainer::integer(trainer::item(*saved,"anchor_x"),-100000,100000) && trainer::integer(trainer::item(*saved,"anchor_y"),-100000,100000))
             anchor_={(*saved)["anchor_x"].get<LONG>(),(*saved)["anchor_y"].get<LONG>()};
@@ -261,14 +329,16 @@ class App {
         programmaticMove_=true; SetWindowPos(window,HWND_TOPMOST,anchor_.x,anchor_.y,w,h,SWP_NOACTIVATE); programmaticMove_=false;
     }
     void restoreFocus(bool wasForeground) {
+        if(uiTest_) { previousForeground_=nullptr; return; }
         if (wasForeground && previousForeground_ && IsWindow(previousForeground_) && IsWindowVisible(previousForeground_)) SetForegroundWindow(previousForeground_);
         previousForeground_=nullptr;
     }
     void publishStatus() {
-        Json status={{"version","0.4.1"},{"pid",GetCurrentProcessId()},{"expanded",expanded},{"hidden",hidden},
+        Json status={{"version",kVersion},{"pid",GetCurrentProcessId()},{"expanded",expanded},{"hidden",hidden},
             {"f5_registered",f5_},{"f6_registered",f6_},{"hotkeys_registered",f5_&&f6_},
             {"f5_error",f5_ ? "" : "RegisterHotKey error "+std::to_string(f5Error_)},
-            {"f6_error",f6_ ? "" : "RegisterHotKey error "+std::to_string(f6Error_)}};
+            {"f6_error",f6_ ? "" : "RegisterHotKey error "+std::to_string(f6Error_)},{"isolated_ui_test",uiTest_},
+            {"state_refresh_ms",kRefreshMilliseconds},{"ack_poll_ms",kAckPollMilliseconds}};
         std::string error; trainer::writeAtomic(ipc_.directory()/"ui-status-windows.json",status,error);
     }
     void changePage() {
@@ -362,8 +432,14 @@ class App {
         reason(LevelReason,levelOK,L"可选择目标关；切换与排队状态以游戏确认显示",messageText(s,"level_message",L"当前后端尚未开放选关能力"));
         updateGlasses(); InvalidateRect(expanded_,nullptr,FALSE);
     }
+    void ackTick() {
+        if(!ipc_.busy()) return;
+        if(auto reply=ipc_.poll()) {
+            toggles_.acknowledge(*reply); setResult(wide(reply->message),!reply->ok);
+            connection_=wide(state_.message); refresh(); publishStatus();
+        }
+    }
     void tick() {
-        if(auto reply=ipc_.poll()) { toggles_.acknowledge(*reply); setResult(wide(reply->message),!reply->ok); }
         state_=ipc_.state(); connection_=wide(state_.message); if(ipc_.busy() && state_.connected) connection_=L"游戏已连接 · 等待操作确认";
         refresh(); publishStatus();
     }
@@ -410,27 +486,55 @@ class App {
         if(command) onCommand(command,BN_CLICKED);
         PostMessageW(expanded_,WM_NULL,0,0);
     }
-    void paint(HWND window) {
-        PAINTSTRUCT ps{}; HDC dc=BeginPaint(window,&ps); RECT rect{}; GetClientRect(window,&rect); FillRect(dc,&rect,brush_); SetBkMode(dc,TRANSPARENT);
-        auto draw=[&](const std::wstring& value,HFONT font,COLORREF color,RECT area,UINT flags=DT_LEFT|DT_NOPREFIX|DT_WORDBREAK) {
+    void draw(HWND window,HDC dc) {
+        int saved=SaveDC(dc); RECT rect{}; GetClientRect(window,&rect); FillRect(dc,&rect,brush_); SetBkMode(dc,TRANSPARENT);
+        auto drawText=[&](const std::wstring& value,HFONT font,COLORREF color,RECT area,UINT flags=DT_LEFT|DT_NOPREFIX|DT_WORDBREAK) {
             SelectObject(dc,font); SetTextColor(dc,color); DrawTextW(dc,value.c_str(),static_cast<int>(value.size()),&area,flags);
         };
         if(window==pill_) {
             HPEN pen=CreatePen(PS_SOLID,1,RGB(136,146,154)); auto old=SelectObject(dc,pen); auto oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
             RoundRect(dc,0,0,rect.right,rect.bottom,S(72),S(72)); SelectObject(dc,oldBrush); SelectObject(dc,old); DeleteObject(pen);
-            draw(L"›",bold_,kText,RECT{0,S(12),rect.right,S(40)},DT_CENTER|DT_SINGLELINE);
-            draw(L"控\n制",pillFont_,kText,RECT{0,S(46),rect.right,S(98)},DT_CENTER);
-            for(std::size_t n=0;n<glasses_.size();++n) draw(glasses_[n],pillValueFont_,state_.connected?kText:kMuted,RECT{S(2),S(118+static_cast<int>(n)*27),rect.right-S(2),S(143+static_cast<int>(n)*27)},DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+            drawText(L"›",bold_,kText,RECT{0,S(12),rect.right,S(40)},DT_CENTER|DT_SINGLELINE);
+            drawText(L"控\n制",pillFont_,kText,RECT{0,S(46),rect.right,S(98)},DT_CENTER);
+            for(std::size_t n=0;n<glasses_.size();++n) drawText(glasses_[n],pillValueFont_,state_.connected?kText:kMuted,RECT{S(2),S(118+static_cast<int>(n)*27),rect.right-S(2),S(143+static_cast<int>(n)*27)},DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
         } else if(window==expanded_) {
-            draw(L"功能控制",titleFont_,kText,RECT{S(24),S(14),rect.right-S(70),S(57)});
-            draw(L"外置控制 · 拖动标题移动",small_,kTeal,RECT{S(24),S(61),rect.right-S(20),S(82)});
-            draw(connection_,bold_,state_.connected?kTeal:kMuted,RECT{S(24),S(85),rect.right-S(20),S(113)});
-            draw(result_,font_,resultError_?RGB(255,135,135):kText,RECT{S(24),rect.bottom-S(67),rect.right-S(24),rect.bottom-S(27)});
-            std::wstring keys=L"F5 隐藏/恢复 · F6 展开/收起 · 0.4.1";
-            if(!f5_ || !f6_) keys=L"热键注册失败，可用托盘菜单；F5错误 "+std::to_wstring(f5Error_)+L" / F6错误 "+std::to_wstring(f6Error_);
-            draw(keys,small_,kMuted,RECT{S(24),rect.bottom-S(23),rect.right-S(16),rect.bottom-S(3)});
+            drawText(L"功能控制",titleFont_,kText,RECT{S(24),S(14),rect.right-S(70),S(57)});
+            drawText(L"外置控制 · 拖动标题移动",small_,kTeal,RECT{S(24),S(61),rect.right-S(20),S(82)});
+            drawText(connection_,bold_,state_.connected?kTeal:kMuted,RECT{S(24),S(85),rect.right-S(20),S(113)});
+            drawText(result_,font_,resultError_?RGB(255,135,135):kText,RECT{S(24),rect.bottom-S(67),rect.right-S(24),rect.bottom-S(27)});
+            std::wstring keys=L"F5 隐藏/恢复 · F6 展开/收起 · "+wide(kVersion);
+            if(uiTest_) keys=L"隔离 UI 自测 · 未注册全局热键 · 非游戏数据";
+            else if(!f5_ || !f6_) keys=L"热键注册失败，可用托盘菜单；F5错误 "+std::to_wstring(f5Error_)+L" / F6错误 "+std::to_wstring(f6Error_);
+            drawText(keys,small_,kMuted,RECT{S(24),rect.bottom-S(23),rect.right-S(16),rect.bottom-S(3)});
         }
+        RestoreDC(dc,saved);
+    }
+    void paint(HWND window) {
+        PAINTSTRUCT ps{}; HDC dc=BeginPaint(window,&ps); draw(window,dc);
         EndPaint(window,&ps);
+    }
+    void printOwnClient(HWND window,HDC dc) {
+        draw(window,dc);
+        for(HWND child=GetWindow(window,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) {
+            if(!(GetWindowLongPtrW(child,GWL_STYLE)&WS_VISIBLE)) continue;
+            RECT bounds{}; GetWindowRect(child,&bounds); MapWindowPoints(nullptr,window,reinterpret_cast<POINT*>(&bounds),2);
+            int saved=SaveDC(dc); IntersectClipRect(dc,bounds.left,bounds.top,bounds.right,bounds.bottom);
+            POINT origin{}; GetViewportOrgEx(dc,&origin); SetViewportOrgEx(dc,origin.x+bounds.left,origin.y+bounds.top,nullptr);
+            SendMessageW(child,WM_PRINT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT|PRF_NONCLIENT|PRF_CHILDREN|PRF_ERASEBKGND);
+            RestoreDC(dc,saved);
+        }
+    }
+    void hotkey(int id) {
+        if(id!=kF5 && id!=kF6) return;
+        auto index=static_cast<std::size_t>(id-kF5); ULONGLONG now=GetTickCount64();
+        // MOD_NOREPEAT handles physical auto-repeat. This additionally ignores
+        // duplicate deliveries in the same press burst, including own test messages.
+        if(lastHotkey_[index] && now-lastHotkey_[index]<kHotkeyDuplicateWindowMs) { ++ignoredHotkeys_; return; }
+        lastHotkey_[index]=now;
+        if(id==kF5) toggleHide(); else showExpanded(hidden || !expanded);
+    }
+    POINT pointerPoint(HWND window,LPARAM l) const {
+        POINT point{GET_X_LPARAM(l),GET_Y_LPARAM(l)}; ClientToScreen(window,&point); return point;
     }
     static LRESULT CALLBACK windowProc(HWND window,UINT message,WPARAM w,LPARAM l) {
         App* app=reinterpret_cast<App*>(GetWindowLongPtrW(window,GWLP_USERDATA));
@@ -441,6 +545,7 @@ class App {
     LRESULT dispatch(HWND window,UINT message,WPARAM w,LPARAM l) {
         switch(message) {
         case WM_PAINT: paint(window); return 0;
+        case WM_PRINT: case WM_PRINTCLIENT: if(w) printOwnClient(window,reinterpret_cast<HDC>(w)); return 0;
         case WM_ERASEBKGND: return 1;
         case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: SetTextColor(reinterpret_cast<HDC>(w),kText); SetBkColor(reinterpret_cast<HDC>(w),kBackground); return reinterpret_cast<LRESULT>(brush_);
         case WM_CTLCOLOREDIT: SetTextColor(reinterpret_cast<HDC>(w),kText); SetBkColor(reinterpret_cast<HDC>(w),RGB(38,44,51)); return reinterpret_cast<LRESULT>(editBrush_);
@@ -448,8 +553,8 @@ class App {
         case WM_NOTIFY:
             if(reinterpret_cast<NMHDR*>(l)->hwndFrom==tabs_ && reinterpret_cast<NMHDR*>(l)->code==TCN_SELCHANGE) { changePage(); return 0; } break;
         case WM_SIZE: if(window==expanded_ && tabs_) layout(); return 0;
-        case WM_TIMER: if(w==kTick) tick(); return 0;
-        case WM_HOTKEY: if(w==kF5) toggleHide(); else if(w==kF6) showExpanded(hidden || !expanded); return 0;
+        case WM_TIMER: if(w==kTick) tick(); else if(w==kAckTickTimer) ackTick(); return 0;
+        case WM_HOTKEY: hotkey(static_cast<int>(w)); return 0;
         case WM_CLOSE: if(!quitting_) { showExpanded(false); return 0; } break;
         case WM_NCHITTEST: {
             LRESULT hit=DefWindowProcW(window,message,w,l);
@@ -460,14 +565,14 @@ class App {
         case WM_EXITSIZEMOVE: saveAnchor(); return 0;
         case WM_MOUSEACTIVATE: if(window==pill_) return MA_NOACTIVATE; break;
         case WM_LBUTTONDOWN:
-            if(window==pill_) { dragging_=true; dragMoved_=false; GetCursorPos(&dragStart_); RECT r{}; GetWindowRect(window,&r); dragOrigin_={r.left,r.top}; SetCapture(window); return 0; } break;
+            if(window==pill_) { dragging_=true; dragMoved_=false; dragStart_=pointerPoint(window,l); RECT r{}; GetWindowRect(window,&r); dragOrigin_={r.left,r.top}; if(!uiTest_) SetCapture(window); return 0; } break;
         case WM_MOUSEMOVE:
-            if(window==pill_ && dragging_) { POINT p{}; GetCursorPos(&p); int dx=p.x-dragStart_.x,dy=p.y-dragStart_.y; if(std::abs(dx)>=S(4) || std::abs(dy)>=S(4)) dragMoved_=true;
+            if(window==pill_ && dragging_) { POINT p=pointerPoint(window,l); int dx=p.x-dragStart_.x,dy=p.y-dragStart_.y; if(std::abs(dx)>=S(4) || std::abs(dy)>=S(4)) dragMoved_=true;
                 if(dragMoved_) SetWindowPos(window,HWND_TOPMOST,dragOrigin_.x+dx,dragOrigin_.y+dy,0,0,SWP_NOSIZE|SWP_NOACTIVATE);
                 return 0;
             } break;
         case WM_LBUTTONUP:
-            if(window==pill_ && dragging_) { dragging_=false; ReleaseCapture(); if(!dragMoved_) showExpanded(true); else saveAnchor(); return 0; } break;
+            if(window==pill_ && dragging_) { dragging_=false; if(!uiTest_) ReleaseCapture(); if(!dragMoved_) showExpanded(true); else saveAnchor(); return 0; } break;
         case WM_CAPTURECHANGED: if(window==pill_) dragging_=false; return 0;
         case WM_VSCROLL: case WM_MOUSEWHEEL:
             if(message==WM_MOUSEWHEEL && window==expanded_)
@@ -487,11 +592,11 @@ class App {
         return DefWindowProcW(window,message,w,l);
     }
 public:
-    App(HINSTANCE instance,fs::path directory):instance_(instance),ipc_(std::move(directory)) {}
+    App(HINSTANCE instance,fs::path directory,bool uiTest=false):instance_(instance),ipc_(std::move(directory),uiTest?std::chrono::milliseconds(1000):std::chrono::seconds(8)),uiTest_(uiTest) {}
     ~App() {
         if(f5_) UnregisterHotKey(expanded_,kF5);
         if(f6_) UnregisterHotKey(expanded_,kF6);
-        if(expanded_) KillTimer(expanded_,kTick);
+        if(expanded_) { KillTimer(expanded_,kTick); KillTimer(expanded_,kAckTickTimer); }
         if(tray_.cbSize) Shell_NotifyIconW(NIM_DELETE,&tray_);
         quitting_=true; if(pill_) DestroyWindow(pill_); if(expanded_) DestroyWindow(expanded_);
         for(HFONT font:{font_,bold_,titleFont_,pillFont_,pillValueFont_,small_}) if(font) DeleteObject(font);
@@ -504,7 +609,8 @@ public:
         WNDCLASSEXW cls{}; cls.cbSize=sizeof(cls); cls.style=CS_DROPSHADOW; cls.lpfnWndProc=windowProc; cls.hInstance=instance_;
         cls.hCursor=LoadCursorW(nullptr,IDC_ARROW); cls.hIcon=LoadIconW(nullptr,IDI_APPLICATION); cls.hbrBackground=brush_; cls.lpszClassName=L"PukeyTrainerNative041";
         if(!RegisterClassExW(&cls) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return false;
-        expanded_=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,cls.lpszClassName,L"酒鬼女神 · 功能控制 0.4.1",WS_POPUP|WS_CLIPCHILDREN,
+        std::wstring windowTitle=L"酒鬼女神 · 功能控制 "+wide(kVersion);
+        expanded_=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,cls.lpszClassName,windowTitle.c_str(),WS_POPUP|WS_CLIPCHILDREN,
             0,0,S(560),S(800),nullptr,nullptr,instance_,this);
         pill_=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,cls.lpszClassName,L"酒鬼女神 · 控制胶囊",WS_POPUP,0,0,S(72),S(228),nullptr,nullptr,instance_,this);
         if(!expanded_ || !pill_) return false;
@@ -518,18 +624,23 @@ public:
         for(std::size_t n=0;n<names.size();++n) { TCITEMW tab{}; tab.mask=TCIF_TEXT; tab.pszText=names[n].data(); SendMessageW(tabs_,TCM_INSERTITEMW,n,reinterpret_cast<LPARAM>(&tab));
             pages_[n].window=CreateWindowExW(WS_EX_CONTROLPARENT,cls.lpszClassName,L"",WS_CHILD|WS_CLIPCHILDREN|WS_VSCROLL,0,0,0,0,expanded_,nullptr,instance_,this); }
         buildControls(); layout(); changePage(); loadAnchor();
-        f5_=RegisterHotKey(expanded_,kF5,MOD_NOREPEAT,VK_F5)!=FALSE; if(!f5_) f5Error_=GetLastError();
-        f6_=RegisterHotKey(expanded_,kF6,MOD_NOREPEAT,VK_F6)!=FALSE; if(!f6_) f6Error_=GetLastError();
-        tray_.cbSize=sizeof(tray_); tray_.hWnd=expanded_; tray_.uID=1; tray_.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP; tray_.uCallbackMessage=kTrayMessage;
-        tray_.hIcon=LoadIconW(nullptr,IDI_APPLICATION); std::wstring tip=L"酒鬼女神修改器 0.4.1 · F5隐藏/恢复 · F6展开/收起";
-        std::copy_n(tip.c_str(),std::min(tip.size()+1,std::size(tray_.szTip)),tray_.szTip); Shell_NotifyIconW(NIM_ADD,&tray_);
-        tick(); showExpanded(false); SetTimer(expanded_,kTick,1000,nullptr); return true;
+        if(!uiTest_) {
+            f5_=RegisterHotKey(expanded_,kF5,MOD_NOREPEAT,VK_F5)!=FALSE; if(!f5_) f5Error_=GetLastError();
+            f6_=RegisterHotKey(expanded_,kF6,MOD_NOREPEAT,VK_F6)!=FALSE; if(!f6_) f6Error_=GetLastError();
+            tray_.cbSize=sizeof(tray_); tray_.hWnd=expanded_; tray_.uID=1; tray_.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP; tray_.uCallbackMessage=kTrayMessage;
+            tray_.hIcon=LoadIconW(nullptr,IDI_APPLICATION); std::wstring tip=L"酒鬼女神修改器 "+wide(kVersion)+L" · F5隐藏/恢复 · F6展开/收起";
+            std::copy_n(tip.c_str(),std::min(tip.size()+1,std::size(tray_.szTip)),tray_.szTip); Shell_NotifyIconW(NIM_ADD,&tray_);
+        }
+        tick(); showExpanded(false);
+        if(!uiTest_) { SetTimer(expanded_,kTick,kRefreshMilliseconds,nullptr); SetTimer(expanded_,kAckTickTimer,kAckPollMilliseconds,nullptr); }
+        return true;
     }
     void showExpanded(bool value) {
+        ++transitionCount_;
         hidden=false; expanded=value;
         if(value) {
-            HWND current=GetForegroundWindow(); if(current!=expanded_ && current!=pill_) previousForeground_=current;
-            place(expanded_,560,800); ShowWindow(expanded_,SW_SHOW); SetForegroundWindow(expanded_); ShowWindow(pill_,SW_HIDE);
+            if(!uiTest_) { HWND current=GetForegroundWindow(); if(current!=expanded_ && current!=pill_) previousForeground_=current; }
+            place(expanded_,560,800); ShowWindow(expanded_,uiTest_?SW_SHOWNOACTIVATE:SW_SHOW); if(!uiTest_) SetForegroundWindow(expanded_); ShowWindow(pill_,SW_HIDE);
         } else {
             bool wasForeground=GetForegroundWindow()==expanded_; place(pill_,72,228); ShowWindow(pill_,SW_SHOWNOACTIVATE); ShowWindow(expanded_,SW_HIDE); restoreFocus(wasForeground);
         }
@@ -537,13 +648,15 @@ public:
     }
     void toggleHide() {
         if(hidden) { showExpanded(false); return; }
+        ++transitionCount_;
         bool wasForeground=GetForegroundWindow()==expanded_;
         ShowWindow(pill_,SW_HIDE); ShowWindow(expanded_,SW_HIDE); hidden=true; expanded=false; restoreFocus(wasForeground); publishStatus();
     }
+#include "TrainerUiSelfTest.inc"
     int run() {
         MSG message{};
         while(GetMessageW(&message,nullptr,0,0)>0) {
-            if(!IsWindowVisible(expanded_) || !IsDialogMessageW(expanded_,&message)) { TranslateMessage(&message); DispatchMessageW(&message); }
+            processNativeMessage(message);
         }
         return static_cast<int>(message.wParam);
     }
@@ -553,18 +666,41 @@ public:
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int) {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if(!argv) return 2;
-    fs::path ipc=L"C:\\codex_trainer",report; bool selfTest=false;
+    fs::path ipc=L"C:\\codex_trainer",report; int testMode=0;
     for(int n=1;n<argc;++n) {
         std::wstring argument=argv[n];
-        if((argument==L"--ipc-dir" || argument==L"--self-test") && n+1<argc) {
+        if((argument==L"--ipc-dir" || argument==L"--self-test" || argument==L"--ui-self-test") && n+1<argc) {
             std::wstring value=argv[++n];
             if(value.empty() || value.rfind(L"--",0)==0) { LocalFree(argv); OutputDebugStringW(L"Trainer: option needs a non-empty path, not another option.\n"); return 2; }
             if(argument==L"--ipc-dir") ipc=value;
-            else { selfTest=true; report=value; }
-        } else { LocalFree(argv); OutputDebugStringW(L"Trainer: invalid arguments; use --ipc-dir PATH or --self-test REPORT.\n"); return 2; }
+            else {
+                if(testMode) { LocalFree(argv); OutputDebugStringW(L"Trainer: choose exactly one test mode.\n"); return 2; }
+                testMode=argument==L"--self-test"?1:2; report=value;
+            }
+        } else { LocalFree(argv); OutputDebugStringW(L"Trainer: invalid arguments; use --ipc-dir PATH, --self-test REPORT or --ui-self-test REPORT.\n"); return 2; }
     }
     if(argv) LocalFree(argv);
-    if(selfTest) return trainer::runSelfTest(report);
+    if(testMode==1) return trainer::runSelfTest(report);
+    if(testMode==2) {
+        // Deliberately branch before the production mutex, global hotkeys,
+        // tray and user configuration. The --ipc-dir argument is never used.
+        fs::path temporary; int result=1;
+        try {
+            temporary=fs::temp_directory_path()/("pukey-trainer-ui-test-"+trainer::newId()); fs::create_directories(temporary);
+            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_STANDARD_CLASSES|ICC_TAB_CLASSES};
+            if(!InitCommonControlsEx(&controls)) throw std::runtime_error("InitCommonControlsEx failed");
+            App app(instance,temporary,true);
+            if(!app.initialize()) throw std::runtime_error("isolated App initialize failed");
+            result=app.runUiSelfTest(report);
+        } catch(const std::exception& failure) {
+            std::string error;
+            trainer::writeAtomic(report,{{"ok",false},{"native_ui_interaction_tested",false},{"game_runtime_tested",false},
+                {"isolated_ipc_only",true},{"failures",Json::array({failure.what()})}},error);
+        }
+        if(!temporary.empty()) { std::error_code error; fs::remove_all(temporary,error); }
+        return result;
+    }
     // Acquire before creating any window or registering either global hotkey.
     HANDLE mutex=CreateMutexW(nullptr,FALSE,L"Local\\PukeyGoddessTrainer.SingleInstance.v1");
     if(!mutex) { MessageBoxW(nullptr,L"无法创建修改器单实例锁。",L"启动失败",MB_ICONERROR); return 1; }

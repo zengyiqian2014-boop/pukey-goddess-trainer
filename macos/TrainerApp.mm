@@ -471,6 +471,7 @@ bool ReadFiniteNumber(NSTextField *input, NSNumber **result) {
     NSArray<NSTextField *> *_pillReadings;
     NSView *_pillStateDot;
     NSTimer *_timer;
+    NSTimer *_ackTimer;
     NSDictionary *_state;
     NSTextField *_connectionLabel;
     NSTextField *_gameMessage;
@@ -832,8 +833,10 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     [self buildStatusMenu];
     [self installHotkey];
     [self loadAnchor];
-    _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+    _timer = [NSTimer scheduledTimerWithTimeInterval:0.2 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
     [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
+    _ackTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 target:self selector:@selector(pollAcknowledgement:) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:_ackTimer forMode:NSRunLoopCommonModes];
     BOOL wasExpanded = [NSUserDefaults.standardUserDefaults boolForKey:@"TrainerPanelExplicitStateChosen"]
         && [NSUserDefaults.standardUserDefaults boolForKey:@"TrainerPanelExpanded"];
     [self setExpanded:wasExpanded activate:NO source:@"startup_saved_user_choice"];
@@ -1428,6 +1431,7 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     (void)notification;
     UILog(@"application will terminate");
     [_timer invalidate];
+    [_ackTimer invalidate];
     if (_hotkeyRef) UnregisterEventHotKey(_hotkeyRef);
     if (_hideHotkeyRef) UnregisterEventHotKey(_hideHotkeyRef);
     if (_hotkeyHandlerRef) RemoveEventHandler(_hotkeyHandlerRef);
@@ -1646,15 +1650,31 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     [self renderGlasses];
 }
 
-- (void)tick:(NSTimer *)timer {
-    (void)timer;
+- (BOOL)consumeReply {
     if (auto reply = _client->poll()) {
         NSString *action = Text(reply->request[@"action"]);
         if (reply->ok && [action isEqualToString:@"card_max"]) _cardMaxConfirmed = [reply->request[@"enabled"] boolValue];
         if (reply->ok && [action isEqualToString:@"card_boost"]) _cardBoostConfirmed = [reply->request[@"enabled"] boolValue];
         if (reply->ok && [action isEqualToString:@"card_alcohol_unlock"]) _cardAlcoholUnlockConfirmed = [reply->request[@"enabled"] boolValue];
         [self setResult:reply->message error:!reply->ok];
+        return YES;
     }
+    return NO;
+}
+
+- (void)pollAcknowledgement:(NSTimer *)timer {
+    (void)timer;
+    if (!_client || !_client->busy()) return;
+    if ([self consumeReply]) {
+        if (_state) _connectionLabel.stringValue = @"游戏已连接";
+        [self refreshControls];
+        [self publishUIStatus];
+    }
+}
+
+- (void)tick:(NSTimer *)timer {
+    (void)timer;
+    [self consumeReply];
     NSString *reason = nil;
     _state = _client->state(&reason);
     if (_state) {
@@ -1987,7 +2007,7 @@ int main(int argc, const char *argv[]) {
         for (int index=1; index<argc; ++index) {
             std::string argument(argv[index]);
             if (argument == "--help") {
-                fprintf(stdout,"Pukey Goddess Trainer 0.4.1\n  --ipc-dir PATH   Use a codex_trainer directory (or Wine prefix/wrapper).\n  --render-preview DIR\n  --ui-self-test REPORT.json\n");
+                fprintf(stdout,"Pukey Goddess Trainer 0.4.2\n  --ipc-dir PATH   Use a codex_trainer directory (or Wine prefix/wrapper).\n  --render-preview DIR\n  --ui-self-test REPORT.json\n");
                 return 0;
             }
             if (argument == "--ipc-dir" || argument == "--prefix") {

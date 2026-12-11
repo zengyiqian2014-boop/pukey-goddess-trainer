@@ -31,7 +31,7 @@ end
 assert(#reads==0,"binding load attempted file I/O")
 local registrations=0
 LoopInGameThreadWithDelay=function(delay,callback)
-    assert(hostLoading and delay==200 and type(callback)=="function")
+    assert(hostLoading and delay==100 and type(callback)=="function")
     registrations=registrations+1
     return 1
 end

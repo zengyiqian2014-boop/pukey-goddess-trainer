@@ -1,0 +1,14 @@
+{
+  "scope": "Three read-only backend ping round trips while panel temporarily closed; macOS Apple Silicon + Wine game, not native Windows/friends PC or gameplay action timing",
+  "round_trip_ms": [
+    263.853,
+    323.074,
+    324.278
+  ],
+  "mean_ms": 303.735,
+  "poll_observation_interval_ms": 5,
+  "backend_request_poll_target_ms": 250,
+  "backend_state_target_ms": 500,
+  "frontend_pending_ack_poll_ms": 100,
+  "game_restart_performed": false
+}

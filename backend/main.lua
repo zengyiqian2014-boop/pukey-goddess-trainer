@@ -7,8 +7,7 @@ local core = dofile(DIR .. "trainer-core.lua")
 local modules = {}
 local MODULE_NAMES = {"bindings-coin-level", "bindings-drinks", "bindings-cards", "bindings-rules", "bindings-card-upgrades", "bindings-card-alcohol-limits"}
 local ACTIONS = {"coins", "alcohol", "give_card", "max_health", "max_alcohol", "reveal", "level", "level_test", "hand_limit", "rules", "rule_value", "rules_catalog", "card_max", "card_boost", "card_alcohol_unlock"}
-local reloadToken, lastSnapshot, lastVerified = nil, nil, nil
-local lastStatusAt = -100
+local reloadToken
 local loadMessages = {}
 local function readPrivateFlag(name)
     local f = io.open([[C:\codex_trainer\]] .. name, "rb")
@@ -36,7 +35,6 @@ local function loadModules()
         level.set_level_flow_verified(readPrivateFlag("level-flow-verified.txt") == "27229662")
     end
     modules, loadMessages = nextModules, errors
-    lastSnapshot, lastVerified, lastStatusAt = nil, nil, -100
     print("[BacchusTrainer] Binding modules refreshed\n")
 end
 
@@ -51,9 +49,8 @@ end
 local function status()
     local token = readReloadToken()
     if token ~= reloadToken then reloadToken = token; loadModules() end
-    local now = os.time()
-    if lastSnapshot and now == lastStatusAt then return lastSnapshot, lastVerified end
-    local merged = {ready = true, bridge_revision=4, alcohol_range={min=-99,max=99}, message = "已连接游戏；功能随当前场景更新"}
+    -- Revision 5 adds trainer-core's internal ping; it is not a game action.
+    local merged = {ready = true, bridge_revision=5, alcohol_range={min=-99,max=99}, message = "已连接游戏；功能随当前场景更新"}
     local verified = {}
     for _, name in ipairs(MODULE_NAMES) do
         local mod = modules[name]
@@ -88,7 +85,6 @@ local function status()
     verified.level_test = readPrivateFlag("enable-level-test.txt") == "27229662"
         and level ~= nil and type(level.level_test) == "function"
     merged.verified_features = verified
-    lastSnapshot, lastVerified, lastStatusAt = merged, verified, now
     return merged, verified
 end
 
@@ -101,7 +97,6 @@ for _, name in ipairs(ACTIONS) do
             local fn = mod and (mod[action] or (mod.handlers and mod.handlers[action]))
             if type(fn) == "function" then
                 local ok, message = fn(request)
-                lastSnapshot, lastStatusAt = nil, -100
                 return ok, message
             end
         end

@@ -1,0 +1,28 @@
+{
+  "version": "4.0.0",
+  "source_url": "https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip",
+  "source_sha256": "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45",
+  "source_size": 8758673,
+  "files": [
+    {
+      "path": "dwmapi.dll",
+      "sha256": "21fafb3e49958e2b16721d57d5c1af3efcaaae6d91a430bb6124a67e80f5fb42"
+    },
+    {
+      "path": "ue4ss/UE4SS.dll",
+      "sha256": "3843d81a8280096b0de3c750eebf15507e374c250dc551cbf07e7be7acc1e2ba"
+    },
+    {
+      "path": "ue4ss/UE4SS-settings.ini",
+      "sha256": "c96a3b1ac2f29f4aca3c72198eb557075ee30fc1d1186c332a025a8d2e66bd48"
+    },
+    {
+      "path": "ue4ss/UE4SS_SDK_Backends/UE4SS.json",
+      "sha256": "6b8c1725ff59a318b812d5952f63107778b4ceb22b882b297a3666ee9e06c8ff"
+    },
+    {
+      "path": "ue4ss/UE4SS-LICENSE-MIT.txt",
+      "sha256": "99e1d8f8b7cb68e8b2313380ae3b0c8115e39dfbc443fcf21fd67ab74ce1d57e"
+    }
+  ]
+}

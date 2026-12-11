@@ -13,9 +13,11 @@
 项目来源：[nlohmann/json v3.11.3](https://github.com/nlohmann/json/tree/v3.11.3)。
 Windows 发行包另附 `third-party/nlohmann-LICENSE.MIT`。
 
-UE4SS 是独立前置软件，本仓库仅通过其公开 Lua API 工作，不分发其 DLL、
-源码副本或许可证替代件。请从 [UE4SS 官方仓库](https://github.com/UE4SS-RE/RE-UE4SS)
-取得对应版本及许可说明。
+Windows 一键发行包附官方 UE4SS v4.0.0 的最小离线运行时，Copyright (c) 2022 Narknon，MIT。
+原始许可保留在 `third-party/ue4ss-v4.0.0/ue4ss/UE4SS-LICENSE-MIT.txt`，安装后也位于
+`Win64/ue4ss/UE4SS-LICENSE-MIT.txt`；各文件 SHA256 记录于同目录 `manifest.json`。
+本项目通过其公开 Lua API 工作，不宣称拥有 UE4SS 代码版权。
+来源：[UE4SS 官方 v4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0)。
 
 本仓库不分发游戏、游戏素材、Steam、Wine、D3DMetal、Sikarugir、存档、
 注册表、玩家运行数据或账户信息，不代表上述项目的官方产品。

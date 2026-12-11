@@ -39,16 +39,14 @@ local RULE_ASSET_NAMES={
 local RULE_WHITELIST={}
 for _,name in ipairs(RULE_ASSET_NAMES)do RULE_WHITELIST[RULE_ASSET_ROOT..name.."."..name]=RULE_ASSET_ROOT..name end
 local signaturesCache = {}
-local cachedMain, cachedCatalog, lastCatalogTime = nil, {}, -math.huge
+local cachedCatalog, lastCatalogTime = {}, -math.huge
 local explicitCatalog={}
 local catalogResult={requested=19,available=0,disabled=0,failed=0,read=false,failures={}}
-local cachedViewport, currentDiscoveryWorld, discoveryScanTime = nil, nil, -math.huge
-local discoveredMains, discoveredViewports = {}, {}
+local cachedEngine, currentDiscoveryWorld
 local mainDiagnostics = {}
 local currentRulesDiagnostics = {}
 local abilityDiagnostics = {}
-local abilityQueryCache, abilityScanASC, abilityScanTime = nil,nil,-math.huge
-local scannedAbilities = {}
+local abilityQueryCache, abilityQueryASC
 local overrides = {}
 
 -- Only fields whose native installation/cleanup and field use were reviewed.
@@ -226,91 +224,56 @@ local function ruleId(asset)
     if not path or #path>192 or not path:match("^[A-Za-z0-9_./:%-]+$") then return nil end
     return path
 end
-local function mainUsable(main)
-    return instance(main) and isA(main,MAIN)
-        and instance(read(main,"Player")) and instance(read(main,"Bartender"))
-        and instance(read(main,"MainGameDirector"))
-end
+-- Query only the active viewport world; never hunt another world while this
+-- one is loading. A canonical result does not require a Lua GetWorld method.
 local function main()
-    local diag={source="unavailable",candidates={}}
+    local diag={source="unavailable",route="GameViewport.World/GetWorldSubsystem"}
     mainDiagnostics=diag
-    local function worldOf(object)
-        if not valid(object) then return nil end
-        local ok,value=pcall(function()return object:GetWorld()end)
-        value=unwrap(value)
-        return ok and valid(value) and value or nil
+    local function unavailable(reason)
+        abilityQueryCache,abilityQueryASC=nil,nil
+        diag.failed=reason
+        return nil
     end
-    local function fromViewport(viewport)
-        if not instance(viewport) or not isA(viewport,"/Script/Engine.GameViewportClient") then return nil end
-        local world=read(viewport,"World")
-        if instance(world) and isA(world,"/Script/Engine.World") then
-            cachedViewport=viewport;diag.viewport=fullName(viewport);diag.world=fullName(world)
-            return world
+    if not instance(cachedEngine) then
+        cachedEngine=nil
+        if type(FindFirstOf)=="function" then
+            for _,name in ipairs({"GameEngine","Engine"}) do
+                local ok,engine=pcall(FindFirstOf,name)
+                if ok and instance(engine) then cachedEngine=engine;break end
+            end
         end
     end
-    local world=fromViewport(cachedViewport)
-    if not world and type(FindFirstOf)=="function" then
-        for _,name in ipairs({"GameEngine","Engine"}) do
-            local ok,engine=pcall(FindFirstOf,name)
-            if ok and instance(engine) then world=fromViewport(read(engine,"GameViewport")) end
-            if world then break end
-        end
+    if not cachedEngine then currentDiscoveryWorld=nil;return unavailable("engine_not_ready") end
+    local viewport=read(cachedEngine,"GameViewport")
+    if not instance(viewport) or not isA(viewport,"/Script/Engine.GameViewportClient") then
+        currentDiscoveryWorld=nil;return unavailable("active_viewport_not_ready")
     end
-    if not world then
-        for _,viewport in pairs(findAll("GameViewportClient")) do world=fromViewport(viewport);if world then break end end
+    local world=read(viewport,"World")
+    if not instance(world) or not isA(world,"/Script/Engine.World") then
+        currentDiscoveryWorld=nil;return unavailable("active_world_not_ready")
     end
-    local function acceptable(candidate)
-        return instance(candidate) and isA(candidate,MAIN) and (not world or sameObject(worldOf(candidate),world))
+    diag.viewport,diag.world=fullName(viewport),fullName(world)
+    if not sameObject(currentDiscoveryWorld,world) then
+        currentDiscoveryWorld,abilityQueryCache,abilityQueryASC=world,nil,nil
     end
-    if world and not sameObject(currentDiscoveryWorld,world) then
-        currentDiscoveryWorld,cachedMain=world,nil
-        discoveredMains,discoveredViewports={},{}
-        discoveryScanTime=-math.huge
-    end
-    if acceptable(cachedMain) then diag.source="cached_current_world";diag.main=fullName(cachedMain);return cachedMain end
-    if world and signature("/Script/Engine.SubsystemBlueprintLibrary:GetWorldSubsystem",
+    if not signature("/Script/Engine.SubsystemBlueprintLibrary:GetWorldSubsystem",
         {ContextObject="ObjectProperty",Class="ClassProperty",ReturnValue="ObjectProperty"}) then
-        local library=find("/Script/Engine.Default__SubsystemBlueprintLibrary")
-        local class=find(MAIN)
-        if library and class then
-            local ok,candidate=call(library,"GetWorldSubsystem",world,class)
-            diag.canonical_getter_ok=ok
-            if ok and acceptable(candidate) then
-                cachedMain=candidate;diag.source="GameViewport.World/GetWorldSubsystem";diag.main=fullName(candidate)
-                return candidate
-            elseif not ok then diag.canonical_error=tostring(candidate):sub(1,512) end
-        end
+        return unavailable("canonical_getter_signature")
     end
-    for _, candidate in pairs(findAll("BCS_MainGameSubsystem")) do
-        if acceptable(candidate) then cachedMain=candidate;diag.source="FindAllOf_current_world";diag.main=fullName(candidate);return candidate end
-    end
-    if type(ForEachUObject)=="function" and os.time()-discoveryScanTime>=15 then
-        discoveryScanTime=os.time();discoveredMains,discoveredViewports={},{}
-        local count=0
-        local ok,why=pcall(function()
-            ForEachUObject(function(object)
-                count=count+1
-                local name=fullName(object)
-                if name:find("MainGameSubsystem",1,true) and instance(object) and isA(object,MAIN) then
-                    discoveredMains[#discoveredMains+1]=object
-                elseif name:find("ViewportClient",1,true) and instance(object) and isA(object,"/Script/Engine.GameViewportClient") then
-                    discoveredViewports[#discoveredViewports+1]=object
-                end
-            end)
-        end)
-        diag.full_scan_ok,diag.full_scan_objects=ok,count
-        if not ok then diag.full_scan_error=tostring(why):sub(1,512) end
-    end
-    if not world then
-        for _,viewport in ipairs(discoveredViewports) do world=fromViewport(viewport);if world then break end end
-    end
-    local matches={}
-    for _,candidate in ipairs(discoveredMains) do
-        if acceptable(candidate) then matches[#matches+1]=candidate end
-        if #diag.candidates<8 then diag.candidates[#diag.candidates+1]={name=fullName(candidate),world=fullName(worldOf(candidate)),actors_ready=mainUsable(candidate)} end
-    end
-    if #matches==1 then cachedMain=matches[1];diag.source="cached_UObject_scan";diag.main=fullName(cachedMain);return cachedMain end
-    diag.matching_candidates=#matches
+    local library=find("/Script/Engine.Default__SubsystemBlueprintLibrary")
+    local class=find(MAIN)
+    if not library or not class then return unavailable("canonical_getter_objects") end
+    local ok,candidate=call(library,"GetWorldSubsystem",world,class)
+    diag.canonical_getter_ok=ok
+    if not ok then diag.canonical_error=tostring(candidate):sub(1,160);return unavailable("canonical_getter_failed") end
+    if not instance(candidate) or not isA(candidate,MAIN) then return unavailable("current_world_subsystem_not_ready") end
+    diag.source,diag.ownership,diag.main="GameViewport.World/GetWorldSubsystem","canonical_context",fullName(candidate)
+    return candidate
+end
+local function mainActorsReady(game)
+    return instance(game) and isA(game,MAIN)
+        and instance(read(game,"Player")) and instance(read(game,"Bartender"))
+        and instance(read(game,"MainGameDirector"))
 end
 local function activeRules(game)
     currentRulesDiagnostics={main_found=game~=nil}
@@ -456,9 +419,8 @@ local function abilities(game)
     end
     diag.asc=fullName(asc)
     if not valid(asc) or not signature(G.."GetAbilitySystemComponentFromActorInfo",{ReturnValue="ObjectProperty"}) then return result,false end
-    if not sameObject(abilityScanASC,asc) then
-        abilityScanASC,abilityScanTime,scannedAbilities=asc,-math.huge,{}
-        abilityQueryCache=nil
+    if not sameObject(abilityQueryASC,asc) then
+        abilityQueryASC,abilityQueryCache=asc,nil
     end
     local candidates={}
     local now=os.time()
@@ -497,30 +459,10 @@ local function abilities(game)
         for short in pairs(classes) do
             for _,ability in pairs(findAll(short)) do add(ability);diag.concrete_candidates=diag.concrete_candidates+1 end
         end
-        if #current>0 and #candidates==0 and type(ForEachUObject)=="function" and now-abilityScanTime>=15 then
-            abilityScanTime=now;scannedAbilities={}
-            local classCache={}
-            local ok,why=pcall(function()
-                ForEachUObject(function(object)
-                    if instance(object) then
-                        local got,class=pcall(function()
-                            local meta=unwrap(object:GetClass())
-                            return valid(meta) and meta:GetFullName() or nil
-                        end)
-                        if got and class then
-                            if classCache[class]==nil then classCache[class]=isA(object,ABILITY) end
-                            if classCache[class] then scannedAbilities[#scannedAbilities+1]=object end
-                        end
-                    end
-                end)
-            end)
-            diag.full_scan_ok=ok
-            if not ok then diag.full_scan_error=tostring(why):sub(1,512) end
-        end
-        for _,ability in ipairs(scannedAbilities) do add(ability) end
         abilityQueryCache={asc=asc,time=now,candidates=candidates,base_count=diag.base_candidates,concrete_count=diag.concrete_candidates}
     end
     diag.total_candidates=#candidates
+    local current=array(game and read(game,"CurrentFamSkills"))
     for _,ability in pairs(candidates) do
         if instance(ability) and isA(ability,ABILITY) and read(ability,"bIsActive")==true then
             diag.active_candidates=diag.active_candidates+1
@@ -528,7 +470,11 @@ local function abilities(game)
             if ok and sameObject(owner,asc) then result[#result+1]=ability;diag.owner_matches=diag.owner_matches+1 end
         end
     end
-    return result,true
+    -- No active rules means no live ability is required yet (first add remains
+    -- possible). Existing rules with no owned active instance must wait; never
+    -- turn a missing target-class result into a global object-array walk.
+    diag.waiting_for_live_instances=#current>0 and #result==0
+    return result,not diag.waiting_for_live_instances
 end
 local function nativeSpec(ability)
     if not valid(ability) then return nil end
@@ -540,6 +486,10 @@ local function nativeSpec(ability)
     for _,spec in ipairs(SPECS) do if actual=="Class "..spec.class then return spec end end
 end
 local function fieldEntries(game,current)
+    if not mainActorsReady(game) then
+        abilityDiagnostics={waiting_for_current_world_actors=true}
+        return {},false,0,0
+    end
     local result={}
     local enabled={}
     for _,rule in ipairs(current or {}) do enabled[ruleId(rule)]=true end
@@ -574,6 +524,7 @@ local function lifecycleAvailable()
 end
 local function controls(game,current)
     local library=find(B.."Default__BCS_AbilitySystemFunctionLibrary")
+    if not mainActorsReady(game) then return false,library,{} end
     local live, readable=abilities(game)
     local ok=game~=nil and current~=nil and readable and library~=nil
         and signature(B.."BCS_AbilitySystemFunctionLibrary:CancelFamSkillAbilities",{WorldContextObject="ObjectProperty"})~=nil
@@ -699,7 +650,7 @@ function M.snapshot()
     local available=catalog(current)
     local canChange=controls(game,current)
     local fields,_,liveCount,mappedCount=fieldEntries(game,current)
-    local canValues=lifecycleAvailable()~=nil
+    local canValues=mainActorsReady(game) and lifecycleAvailable()~=nil
     local canCatalog=catalogBridge()
     local enabled={}
     for _,asset in ipairs(current or {}) do enabled[ruleId(asset)]=true end
@@ -811,6 +762,7 @@ function M.rule_value(request)
     if type(request)~="table" or type(request.rule_id)~="string" or type(request.field_id)~="string"
         or not finite(request.value) then return false,"规则数值请求无效" end
     local game=main()
+    if not mainActorsReady(game) then return false,"请等待当前世界双方角色和规则导演加载完成" end
     local current=activeRules(game)
     if not current then return false,"请先进入对局并开启目标规则" end
     local fields=fieldEntries(game,current)

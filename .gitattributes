@@ -1,0 +1,2 @@
+*.cmd text eol=crlf
+third-party/ue4ss-v4.0.0/** -text
