@@ -1,0 +1,123 @@
+{
+  "recorded_at": "2026-12-11T01:52:25+00:00",
+  "version": "0.4.1",
+  "cross_compile": {
+    "passed": true,
+    "compiler": "x86_64-w64-mingw32-g++ (GCC) 15.2.0",
+    "host": "macOS arm64",
+    "command": "bash windows/build_windows.sh",
+    "flags": [
+      "-std=c++17",
+      "-O2",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-pedantic",
+      "-static",
+      "-static-libgcc",
+      "-static-libstdc++",
+      "-municode",
+      "-mwindows"
+    ],
+    "output": "windows/dist/PukeyGoddessTrainer.exe",
+    "format": "PE32+ GUI x86-64",
+    "imported_dlls": [
+      "COMCTL32.dll",
+      "GDI32.dll",
+      "KERNEL32.dll",
+      "api-ms-win-crt-convert-l1-1-0.dll",
+      "api-ms-win-crt-environment-l1-1-0.dll",
+      "api-ms-win-crt-filesystem-l1-1-0.dll",
+      "api-ms-win-crt-heap-l1-1-0.dll",
+      "api-ms-win-crt-locale-l1-1-0.dll",
+      "api-ms-win-crt-math-l1-1-0.dll",
+      "api-ms-win-crt-private-l1-1-0.dll",
+      "api-ms-win-crt-runtime-l1-1-0.dll",
+      "api-ms-win-crt-stdio-l1-1-0.dll",
+      "api-ms-win-crt-string-l1-1-0.dll",
+      "api-ms-win-crt-time-l1-1-0.dll",
+      "api-ms-win-crt-utility-l1-1-0.dll",
+      "SHELL32.dll",
+      "USER32.dll"
+    ],
+    "requires_mingw_runtime_dlls": false
+  },
+  "host_core_self_test": {
+    "all_action_json_ack_roundtrips": true,
+    "backend_error_not_false_success": true,
+    "checkbox_confirmed_only_after_ack": true,
+    "checkbox_corrected_by_backend_state": true,
+    "dynamic_rule_range_gate": true,
+    "failures": [],
+    "false_capability_rejected": true,
+    "fine_rule_capability_gate": true,
+    "game_requests_sent": 0,
+    "game_runtime_tested": false,
+    "global_modify_gate": true,
+    "isolated_ipc_only": true,
+    "missing_state_disconnected": true,
+    "native_ui_interaction_tested": false,
+    "negative_glass_display_unclamped": true,
+    "no_fake_opponent_lp": true,
+    "ok": true,
+    "one_request_in_flight": true,
+    "platform": "non_windows_host_core_test",
+    "real_request_json_center_minus5": true,
+    "signed_alcohol_submitted": true,
+    "signed_integer_ranges_enforced": true,
+    "stale_state_disables_commands": true,
+    "timeout_does_not_enable_checkbox": true,
+    "timeout_is_unknown_not_success": true,
+    "timeout_request_submitted": true,
+    "toggle_not_confirmed_by_file_write_card_alcohol_unlock": true,
+    "toggle_not_confirmed_by_file_write_card_boost": true,
+    "toggle_not_confirmed_by_file_write_card_max": true,
+    "toggle_not_confirmed_by_file_write_rules": true,
+    "unrelated_ack_ignored": true,
+    "valid_state_connected": true
+  },
+  "relative_report_path_test": {
+    "passed": true,
+    "path_used": "relative-report-self-test.json",
+    "empty_parent_path_supported": true
+  },
+  "msvc_build": {
+    "script": "windows/build_windows.ps1",
+    "crt": "/MT",
+    "warnings": "/W4 /WX",
+    "status": "provided_for_native_windows_CI_not_run_on_this_host"
+  },
+  "windows_native_execution_performed_on_this_host": false,
+  "windows_gui_interaction_validated": false,
+  "real_windows_game_runtime_validated": false,
+  "self_test_scope": "Isolated temporary JSON files only; no production C:\\codex_trainer, game process, windows or global hotkeys.",
+  "dependency": {
+    "name": "nlohmann/json",
+    "version": "3.11.3",
+    "license": "MIT",
+    "license_preserved": true
+  },
+  "files": {
+    "TrainerWin.cpp": {
+      "sha256": "f6499d70a35b79bc9de96b83b32acdb9fae08b38f3827e8d57ee2361b7c38190",
+      "bytes": 43513
+    },
+    "TrainerCore.hpp": {
+      "sha256": "6705a2a06cf4decf5be7451a7281a0e976165a5f8ebab4b04e9b74dbc42226be",
+      "bytes": 22937
+    },
+    "vendor/nlohmann/json.hpp": {
+      "sha256": "9bea4c8066ef4a1c206b2be5a36302f8926f7fdc6087af5d20b417d0cf103ea6",
+      "bytes": 919975
+    },
+    "vendor/nlohmann/LICENSE.MIT": {
+      "sha256": "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14",
+      "bytes": 1076
+    },
+    "dist/PukeyGoddessTrainer.exe": {
+      "sha256": "a66e2f3370a9e57074b9d3c9c711950f6bcea0f6ff9edbd11ac470a8f6c22216",
+      "bytes": 16516017
+    }
+  },
+  "minimum_windows_version": "Windows 10 1703 / Windows 11 x64"
+}

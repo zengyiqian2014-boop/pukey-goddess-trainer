@@ -10,6 +10,9 @@
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #endif
+#ifndef NTDDI_VERSION
+#define NTDDI_VERSION 0x0A000003
+#endif
 #include <windows.h>
 #include <commctrl.h>
 #include <shellapi.h>
@@ -467,6 +470,8 @@ class App {
             if(window==pill_ && dragging_) { dragging_=false; ReleaseCapture(); if(!dragMoved_) showExpanded(true); else saveAnchor(); return 0; } break;
         case WM_CAPTURECHANGED: if(window==pill_) dragging_=false; return 0;
         case WM_VSCROLL: case WM_MOUSEWHEEL:
+            if(message==WM_MOUSEWHEEL && window==expanded_)
+                return SendMessageW(pages_[static_cast<std::size_t>(currentPage_)].window,message,w,l);
             for(auto& page:pages_) if(page.window==window) {
                 int next=page.scroll;
                 if(message==WM_MOUSEWHEEL) next-=GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA*S(72);
@@ -503,9 +508,9 @@ public:
             0,0,S(560),S(800),nullptr,nullptr,instance_,this);
         pill_=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,cls.lpszClassName,L"酒鬼女神 · 控制胶囊",WS_POPUP,0,0,S(72),S(228),nullptr,nullptr,instance_,this);
         if(!expanded_ || !pill_) return false;
-        allow_=CreateWindowExW(0,L"BUTTON",L"允许修改 · 仅控制后续操作",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,0,0,0,0,expanded_,reinterpret_cast<HMENU>(Allow),instance_,nullptr);
+        allow_=CreateWindowExW(0,L"BUTTON",L"允许修改 · 仅控制后续操作",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,0,0,0,0,expanded_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(Allow)),instance_,nullptr);
         SendMessageW(allow_,WM_SETFONT,reinterpret_cast<WPARAM>(font_),TRUE); SendMessageW(allow_,BM_SETCHECK,BST_CHECKED,0);
-        controls_[Collapse]=CreateWindowExW(0,L"BUTTON",L"‹",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,0,0,expanded_,reinterpret_cast<HMENU>(Collapse),instance_,nullptr);
+        controls_[Collapse]=CreateWindowExW(0,L"BUTTON",L"‹",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,0,0,expanded_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(Collapse)),instance_,nullptr);
         SendMessageW(controls_[Collapse],WM_SETFONT,reinterpret_cast<WPARAM>(bold_),TRUE);
         tabs_=CreateWindowExW(0,WC_TABCONTROLW,L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,0,0,expanded_,nullptr,instance_,nullptr);
         SendMessageW(tabs_,WM_SETFONT,reinterpret_cast<WPARAM>(font_),TRUE);

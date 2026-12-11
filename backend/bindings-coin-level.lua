@@ -10,8 +10,10 @@
 -- Level switching uses real Chobi native commands through CBS_ScriptInstance,
 -- not CBS_Command.Execute (that reflected Blueprint event is a native no-op).
 -- The core reload chain was reviewed after an actual Boot -> level 3 test.
--- Its approval marker is separate from the strict, still-observed-at-runtime
--- BeforeStart visibility gate; that preparation UI was not seen in that test.
+-- Anytime requests select a target immediately; tick executes only after save/
+-- loading/world checks and the native CBS AbortAll/idle barrier pass. The new
+-- in-room and active-CBS interruptions to level 3 have historical receipts
+-- on this build; these receipts do not verify every level or game mode.
 local M = {}
 local W = require("ue-wrappers")
 local CLASS = "/Script/Bacchus.BCS_PlayerProgressSubsystem"
@@ -29,6 +31,21 @@ local REVIEWED_CORE_PROOF = {
     separate_root_report = "DA_GameLevel_03 / LevelIndex3 / Round1.FamAlcoholMax66，与实际对手66一致",
     beforestart_widget_observed = false,
 }
+local REVIEWED_INTERRUPTION_PROOF = {
+    build = 27229662, reviewed = true,
+    scope = "historical_normal_mode_room_and_active_CBS_to_level_3",
+    room_restart = { target = 3, level_round_before = 2, level_round_after = 1,
+        director_absent_reported_by_operator = true,
+        scripts_running_before = false, abort_all_call_ok = true, scripts_running_after = false,
+        retry_state = 4, reset_return = true, reload_state = 4,
+        request_completed = true, new_world_observed = true },
+    active_CBS_restart = { target = 3, scripts_running_before = true,
+        abort_all_call_ok = true, scripts_running_after = false,
+        retry_state = 4, reset_return = true, reload_state = 4,
+        request_completed = true, new_world_observed = true },
+    per_attempt_scene_validated_is_not_overridden = true,
+    limits = "Historical build-specific flow evidence; other target levels and game modes remain separate tests",
+}
 local cached_progress
 local retained_scripts = {}
 local level_flow_verified = false
@@ -37,11 +54,9 @@ local pending_level
 local last_world_diagnostics = {}
 local last_level_attempt
 local cached_script_classes, cached_script_diagnostic, script_checked_at
-local preparation_baseline
-local PREPARATION_WIDGETS = {
-    WB_MainGame_BeforeStart_C = "/Game/Bacchus/Art/UI/MainGame/BeforeStart/WB_MainGame_BeforeStart.WB_MainGame_BeforeStart_C",
-    WB_MainGame_BeforeStart_V2_C = "/Game/Bacchus/Art/UI/MainGame/BeforeStart/WB_MainGame_BeforeStart_V2.WB_MainGame_BeforeStart_V2_C",
-}
+local queued_request, travel_pending, stable_execution_context
+local request_serial, last_tick_at = 0, -math.huge
+local TRAVEL_TIMEOUT_SECONDS = 60
 
 local function integer(value, low, high)
     return type(value) == "number" and value == value
@@ -303,13 +318,10 @@ local function script_classes()
         { CLASS .. ":DoesSaveDataExist", { ReturnValue = "BoolProperty" } },
         { CLASS .. ":PrepareNormalContinueFromTitle", { ReturnValue = "BoolProperty" } },
         { "/Script/ChobiScript.CBS_ScriptSubsystem:IsAnyScriptRunning", { ReturnValue = "BoolProperty" } },
-        -- UE 5.8 registers this inherited function on Widget, not UserWidget.
-        { "/Script/UMG.Widget:IsInViewport", { ReturnValue = "BoolProperty" } },
-        { "/Script/UMG.Widget:IsVisible", { ReturnValue = "BoolProperty" } },
-        { "/Script/Bacchus.BCS_DialogueSubsystem:GetDialogueRequestId", { ReturnValue = "IntProperty" } },
-        { "/Script/Bacchus.BCS_DialogueSubsystem:IsDialogueVisible", { ReturnValue = "BoolProperty" } },
-        { "/Script/Bacchus.BCS_DialogueSubsystem:IsWaitingForNext", { ReturnValue = "BoolProperty" } },
-        { "/Script/Bacchus.BCS_Drinker_Bartender:IsPlayingOneShotFamAnimation", { ReturnValue = "BoolProperty" } },
+        -- Full JMAP: exec 0x14447feb0 -> native 0x14448adb0. AbortAll
+        -- copies RunningInstances then aborts each active script. Instance
+        -- Abort cancels current/retained commands and invalidates pending work.
+        { "/Script/ChobiScript.CBS_ScriptSubsystem:AbortAll", {} },
     }
     for _, check in ipairs(checks) do
         local matches, detail = function_matches(check[1], check[2])
@@ -438,215 +450,178 @@ local function context()
     return result
 end
 
--- Positive preparation evidence is an actual visible BeforeStart widget from
--- these cooked packages, not a guessed phase number. The old menu JMAP lacks
--- their Blueprint bytecode; runtime visibility must therefore be observed.
-local function preparation_widget(world, diagnostic)
-    diagnostic.widgets = {}
-    if type(FindAllOf) ~= "function" then return nil end
-    for short, path in pairs(PREPARATION_WIDGETS) do
-        local ok, objects = pcall(FindAllOf, short)
-        if ok and type(objects) == "table" then
-            for _, candidate in pairs(objects) do
-                local widget = unwrap_object(candidate)
-                if valid_object(widget) then
-                    local detail = { object = object_name(widget) }
-                    local got, matches = pcall(function()
-                        local class = object_api(widget, "GetClass")
-                        local class_name = object_name(class)
-                        detail.class = class_name
-                        if not class_name or class_name:match("^%S+%s+(.+)$") ~= path then return false end
-                        if not detail.object or detail.object:find("Default__", 1, true) then return false end
-                        detail.same_world = same_object(object_api(widget, "GetWorld"), world)
-                        detail.in_viewport = read_boolean(widget, "IsInViewport")
-                        detail.visible = read_boolean(widget, "IsVisible")
-                        return detail.same_world and detail.in_viewport == true and detail.visible == true
-                    end)
-                    if not got then detail.error = tostring(matches):sub(1, 140) end
-                    if #diagnostic.widgets < 8 then diagnostic.widgets[#diagnostic.widgets + 1] = detail end
-                    if got and matches then return widget end
-                end
-            end
-        end
-    end
-end
-
-local function main_preparation(world, diagnostic)
-    local main = subsystem(world, "GetWorldSubsystem", "/Script/Bacchus.BCS_MainGameSubsystem")
-    diagnostic.main = object_name(main)
-    if not valid_object(main) then preparation_baseline = nil; return nil, "main_not_ready" end
-    diagnostic.first_cheer_finished = W.read(main, "bIsFinished1stCheer")
-    diagnostic.event_scene = W.read(main, "bIsEventScene")
-    diagnostic.current_turn = W.read(main, "CurrentTurn")
-    diagnostic.current_phase_for_diagnostics_only = W.read(main, "CurrentPhase")
-    local actors = {}
-    for _, field in ipairs({ "MainGameDirector", "Player", "Bartender" }) do
-        actors[field] = W.read(main, field)
-        diagnostic[field] = object_name(actors[field])
-        if not valid_object(actors[field]) then return nil, "actor_" .. field end
-    end
-    local dialogue = subsystem(world, "GetWorldSubsystem", "/Script/Bacchus.BCS_DialogueSubsystem")
-    diagnostic.dialogue = object_name(dialogue)
-    if not valid_object(dialogue) then return nil, "dialogue_not_ready" end
-    diagnostic.dialogue_request_id = read_integer(dialogue, "GetDialogueRequestId")
-    diagnostic.dialogue_visible = read_boolean(dialogue, "IsDialogueVisible")
-    diagnostic.waiting_for_next = read_boolean(dialogue, "IsWaitingForNext")
-    diagnostic.one_shot_animation = read_boolean(actors.Bartender, "IsPlayingOneShotFamAnimation")
-    local widget = preparation_widget(world, diagnostic)
-    if not widget then preparation_baseline = nil; return nil, "before_start_widget_not_visible" end
-    local world_id, widget_id = object_api(world, "GetAddress"), object_api(widget, "GetAddress")
-    if not preparation_baseline or preparation_baseline.world ~= world_id or preparation_baseline.widget ~= widget_id then
-        preparation_baseline = { world = world_id, widget = widget_id, request = diagnostic.dialogue_request_id, since = os.time(), blocked = false }
-    end
-    local baseline = preparation_baseline
-    -- Request IDs are a world-level incrementing counter, not a per-round zero
-    -- flag. Any new dialogue while this preparation widget remains visible
-    -- permanently invalidates this particular visible preparation window.
-    if diagnostic.dialogue_visible == true or diagnostic.waiting_for_next == true
-        or diagnostic.dialogue_request_id ~= baseline.request then baseline.blocked = true end
-    diagnostic.dialogue_started_in_this_window = baseline.blocked
-    diagnostic.stable_seconds = os.time() - baseline.since
-    if diagnostic.event_scene ~= false then return nil, "event_scene" end
-    if diagnostic.first_cheer_finished ~= false then return nil, "first_cheer_already_finished" end
-    if diagnostic.current_turn ~= 0 then return nil, "turn_already_started" end
-    if diagnostic.dialogue_request_id == nil or diagnostic.dialogue_visible ~= false
-        or diagnostic.waiting_for_next ~= false then return nil, "dialogue_not_idle" end
-    if diagnostic.one_shot_animation ~= false then return nil, "one_shot_animation_active_or_unknown" end
-    if baseline.blocked then return nil, "dialogue_started_in_visible_window" end
-    if diagnostic.stable_seconds < 1 then return nil, "waiting_for_stable_preparation" end
-    return main
-end
-
-local function level_context(current)
+-- Selection and execution are separate: a valid loaded target remains selectable
+-- during a conversation, missing director, save, load, or world transition.
+local function level_context(current, for_execution)
     local diagnostic = { ready = false, progress = object_name(current.progress),
-        check_mode = "read_only_preflight", current_check_is_read_only = true,
+        check_mode = "read_only_anytime_preflight", current_check_is_read_only = true,
         check_side_effects = { creates_objects = false, runs_commands = false, resets_progress = false, travels_world = false },
         flow_verified = level_flow_verified, reviewed_core_flow_proof = REVIEWED_CORE_PROOF,
-        beforestart_entrypoint_live_verified = false,
-        scalar_policy = "unwrap; require exact bool/int return types",
-        not_yet_proven = { "live_beforestart_widget_visibility_and_wait_duration",
-            "main_pre_talk_entrypoint_live_execution", "other_target_levels_individually" } }
+        selection_scope = "anytime_loaded_progress_with_existing_target",
+        interruption_live_verified = level_flow_verified and REVIEWED_INTERRUPTION_PROOF.reviewed == true,
+        reviewed_interruption_flow_proof = REVIEWED_INTERRUPTION_PROOF,
+        not_yet_proven = { "other_target_levels_individually", "other_game_modes" } }
     if not current.progress or not current.save_loaded then
         diagnostic.failed = "save_loaded"
-        return nil, "请先开始或继续游戏，载入存档后再选择关卡", diagnostic
+        return nil, "请先开始或继续游戏，载入进度后再选择关卡", diagnostic
     end
-    if current.saving ~= false or current.loading ~= false then
-        diagnostic.failed = "save_busy_or_unknown"
-        return nil, "游戏正在存取存档，或无法确认存取状态，请稍后选关", diagnostic
+    local maximum = read_integer(current.progress, "GetMaxGameLevel")
+    diagnostic.maximum = maximum
+    if not maximum or maximum < 1 then
+        diagnostic.failed = "max_game_level_return"
+        return nil, "尚无法确认游戏关卡列表", diagnostic
     end
-    local progress = current.progress
-    if read_boolean(progress, "IsInChallengeMode") ~= false then
-        diagnostic.failed = "normal_mode"
-        return nil, "此原生重试流程仅验证普通模式，挑战模式暂不执行", diagnostic
-    end
-    local world = play_world()
-    diagnostic.world_lookup = last_world_diagnostics
-    if not valid_object(world) then
-        diagnostic.failed = "play_world"
-        return nil, "当前游戏世界尚未就绪", diagnostic
-    end
-    local world_name = object_name(world)
-    diagnostic.selection_scope = "visible_pre_talk_beforestart_widget_or_idle_boot"
-    diagnostic.world_path = world_name and world_name:match("^%S+%s+(.+)$")
-    local is_boot = diagnostic.world_path == BOOT_WORLD_PATH
     local classes, class_diagnostic = script_classes()
     diagnostic.script_interfaces = class_diagnostic
     if not classes then
         diagnostic.failed = class_diagnostic.failed or "script_interfaces"
         return nil, "选关脚本接口核验失败：" .. diagnostic.failed, diagnostic
     end
-    local main
-    if not is_boot then
-        diagnostic.preparation = { evidence = "visible cooked BeforeStart widget plus idle dialogue/animation and stable request counter",
-            cooked_widget_packages_observed = true, blueprint_wait_script_reviewed = false,
-            requires_actual_widget_visibility = true, minimum_stable_seconds = 1 }
-        local prep_failure
-        main, prep_failure = main_preparation(world, diagnostic.preparation)
-        if not main then
-            diagnostic.failed = "preparation_" .. (prep_failure or "not_ready")
-            return nil, "只在酒桌开口前的准备界面选关；当前未确认安全准备窗口（" .. (prep_failure or "not_ready") .. "）", diagnostic
-        end
-    else preparation_baseline = nil end
-    diagnostic.normal_save_exists = read_boolean(progress, "DoesSaveDataExist")
-    if diagnostic.normal_save_exists ~= true then
-        diagnostic.failed = "normal_save_exists"
-        return nil, "主菜单尚未确认普通存档，未准备选关", diagnostic
+    local result = { classes = classes, maximum = math.min(maximum, 5), progress = current.progress, targets = {} }
+    diagnostic.targets = {}
+    for id = 1, result.maximum do
+        local ok, data = pcall(game_call, current.progress, "GetGameLevelData", id)
+        local typed, matches = pcall(object_api, data, "IsA", "/Script/Bacchus.BCS_GameLevelDataAsset")
+        local available = ok and valid_object(data) and typed and matches == true
+        result.targets[id] = available
+        diagnostic.targets[#diagnostic.targets + 1] = { id = id, available = available, object = object_name(data) }
     end
+    local any_target = false
+    for _, available in pairs(result.targets) do if available then any_target = true end end
+    if not any_target then diagnostic.failed = "target_assets"; return nil, "尚未载入有效关卡数据", diagnostic end
+    if not for_execution then diagnostic.ready = true; return result, nil, diagnostic end
+    if current.saving ~= false or current.loading ~= false then
+        diagnostic.failed = "save_busy_or_unknown"
+        return nil, "等待存取存档结束；目标已保留", diagnostic
+    end
+    if read_boolean(current.progress, "IsInChallengeMode") ~= false then
+        diagnostic.failed = "normal_mode"
+        return nil, "此重载链仅核验普通模式，等待普通进度可用", diagnostic
+    end
+    local world = play_world()
+    diagnostic.world_lookup = last_world_diagnostics
+    if not valid_object(world) then
+        stable_execution_context = nil
+        diagnostic.failed = "play_world"
+        return nil, "等待游戏世界载入；目标已保留", diagnostic
+    end
+    local world_progress = subsystem(world, "GetGameInstanceSubsystem", CLASS)
+    if not same_object(world_progress, current.progress) then
+        stable_execution_context = nil
+        diagnostic.failed = "world_progress_identity"
+        return nil, "等待世界与玩家进度一致；目标已保留", diagnostic
+    end
+    local main = subsystem(world, "GetWorldSubsystem", "/Script/Bacchus.BCS_MainGameSubsystem")
+    diagnostic.main = object_name(main)
+    local world_name = object_name(world)
+    diagnostic.world_path = world_name and world_name:match("^%S+%s+(.+)$")
     local scripts = subsystem(world, "GetGameInstanceSubsystem", "/Script/ChobiScript.CBS_ScriptSubsystem")
     diagnostic.script_subsystem = object_name(scripts)
-    if valid_object(scripts) then diagnostic.any_script_running = read_boolean(scripts, "IsAnyScriptRunning") end
-    -- A MainGame preparation script may intentionally wait for this very UI.
-    -- Only the Boot path requires the entire script subsystem to be idle.
-    if is_boot and diagnostic.any_script_running ~= false then
-        diagnostic.failed = "menu_scripts_idle"
-        return nil, "请等待主菜单的启动演出结束，再选择关卡", diagnostic
+    if not valid_object(scripts) then diagnostic.failed = "script_subsystem"; return nil, "等待原生剧情管理器就绪", diagnostic end
+    diagnostic.any_script_running = read_boolean(scripts, "IsAnyScriptRunning")
+    if type(diagnostic.any_script_running) ~= "boolean" then
+        diagnostic.failed = "script_running_return"; return nil, "暂时无法确认剧情管理器状态", diagnostic
     end
-    diagnostic.runtime_identity = {
-        world = same_object(world, world), progress = same_object(progress, progress),
-    }
-    if not diagnostic.runtime_identity.world or not diagnostic.runtime_identity.progress then
-        diagnostic.failed = "valid_nonzero_object_address"
-        return nil, "当前对象身份地址未通过核验，未准备选关测试", diagnostic
+    local world_id, progress_id = object_api(world, "GetAddress"), object_api(current.progress, "GetAddress")
+    local main_id = valid_object(main) and object_api(main, "GetAddress") or 0
+    if not stable_execution_context or stable_execution_context.world ~= world_id
+        or stable_execution_context.progress ~= progress_id or stable_execution_context.main ~= main_id then
+        stable_execution_context = { world = world_id, progress = progress_id, main = main_id, since = os.time() }
     end
-    local maximum = read_integer(progress, "GetMaxGameLevel")
-    diagnostic.maximum = maximum
-    if not maximum or maximum < 1 then
-        diagnostic.failed = "max_game_level_return"
-        return nil, "无法确认游戏最大关卡数，未准备选关测试", diagnostic
+    diagnostic.stable_seconds = os.time() - stable_execution_context.since
+    if diagnostic.stable_seconds < 1 then
+        diagnostic.failed = "world_context_settling"; return nil, "等待场景对象稳定；目标已保留", diagnostic
     end
+    diagnostic.normal_save_exists = read_boolean(current.progress, "DoesSaveDataExist")
+    if diagnostic.normal_save_exists ~= true then
+        diagnostic.failed = "normal_save_exists"; return nil, "等待普通存档可用；目标已保留", diagnostic
+    end
+    result.world, result.main, result.scripts = world, main, scripts
+    result.preparation_menu = diagnostic.world_path == BOOT_WORLD_PATH
     diagnostic.ready = true
-    return { classes = classes, maximum = math.min(maximum, 5), world = world, main = main, progress = progress,
-        preparation_menu = is_boot }, nil, diagnostic
+    return result, nil, diagnostic
 end
 
-local function level_catalog(available, maximum)
+local function level_catalog(selection)
     local levels = {}
-    -- These five cooked DataAsset filenames are observed; labels are numeric,
-    -- not invented story/chapter names. Scene .umap files are not level IDs.
     for id = 1, 5 do
-        levels[#levels + 1] = {
-            id = id, name = "关卡 " .. id,
+        levels[#levels + 1] = { id = id, name = "关卡 " .. id,
             asset = string.format("DA_GameLevel_%02d", id),
-            available = available == true and id <= (maximum or 0),
-        }
+            available = level_flow_verified and selection ~= nil and selection.targets[id] == true }
     end
     return levels
 end
 
+local function observe_travel(current)
+    if not travel_pending then return end
+    if os.time() - travel_pending.created_at >= TRAVEL_TIMEOUT_SECONDS then
+        if last_level_attempt then
+            last_level_attempt.stage = "scene_validation_timeout"
+            last_level_attempt.travel_validation_timed_out = true
+            last_level_attempt.travel_timeout_seconds = TRAVEL_TIMEOUT_SECONDS
+        end
+        if queued_request and queued_request.serial == travel_pending.serial then
+            queued_request.status = "failed"
+            queued_request.message = "重载已发出，但60秒内未确认新场景；未再次重置，可重新选择关卡"
+            last_level_message = queued_request.message
+        elseif queued_request and queued_request.status == "queued" then
+            queued_request.message = "上一次重载未确认；新目标关卡 " .. queued_request.level_id .. " 仍在队列，等待场景稳定"
+        end
+        -- Expiry releases only the observation barrier. Never replay the old
+        -- native chain, and never execute a newer request in this same tick.
+        travel_pending, pending_level, stable_execution_context = nil, nil, nil
+        return "timeout"
+    end
+    local world = play_world()
+    local main = valid_object(world) and subsystem(world, "GetWorldSubsystem", "/Script/Bacchus.BCS_MainGameSubsystem") or nil
+    if not valid_object(world) or not valid_object(main) then return end
+    local world_id, main_id = object_api(world, "GetAddress"), object_api(main, "GetAddress")
+    if current.current_level ~= travel_pending.level_id or world_id == travel_pending.world_before
+        or (travel_pending.main_before ~= nil and main_id == travel_pending.main_before) then return end
+    if last_level_attempt then
+        last_level_attempt.new_world_observed = true
+        last_level_attempt.progress_and_world_validated = true
+        last_level_attempt.stage = "target_and_new_world_observed"
+    end
+    if queued_request and queued_request.serial == travel_pending.serial then
+        queued_request.status = "completed"
+        queued_request.message = "关卡 " .. travel_pending.level_id .. " 与新游戏世界已读回"
+        last_level_message = queued_request.message
+    end
+    travel_pending, pending_level = nil, nil
+    stable_execution_context = nil
+end
+
 function M.snapshot()
     local current = context()
-    local level, level_reason, level_diagnostic = level_context(current)
-    level_diagnostic.last_attempt = last_level_attempt
-    local can_select = level_flow_verified and level ~= nil
-    if pending_level and current.current_level == pending_level then
-        -- The old world can still be alive between an OpenLevel request and
-        -- travel. Do not mislabel this interim progress change as a new scene.
-        local observed_world = play_world()
-        local observed_main = valid_object(observed_world)
-            and subsystem(observed_world, "GetWorldSubsystem", "/Script/Bacchus.BCS_MainGameSubsystem") or nil
-        local observed, world_address, main_address = pcall(function()
-            return object_api(observed_world, "GetAddress"), object_api(observed_main, "GetAddress")
-        end)
-        if observed and last_level_attempt and world_address ~= last_level_attempt.world_before_address
-            and main_address ~= last_level_attempt.main_before_address then
-            last_level_attempt.new_world_observed = true
-            last_level_message = "目标进度 " .. pending_level .. " 与新游戏世界已读回；本次场景及对手确认单独记录"
-        else last_level_message = "目标进度 " .. pending_level .. " 已读回，等待新游戏世界载入" end
-    end
+    observe_travel(current)
+    local selection, selection_reason, diagnostic = level_context(current, false)
+    local executable, execution_reason, execution_diagnostic = level_context(current, true)
+    diagnostic.execution = execution_diagnostic
+    diagnostic.last_attempt = last_level_attempt
+    local can_select = level_flow_verified and selection ~= nil
     local state = {
         ready = current.progress ~= nil and current.coin ~= nil,
-        message = current.reason,
-        coin_message = current.reason,
-        level_message = (pending_level and current.current_level == pending_level) and last_level_message
-            or (level and last_level_message or level_reason),
-        level_scope = "visible_pre_talk_beforestart_widget_or_idle_boot",
+        message = current.reason, coin_message = current.reason,
+        level_message = queued_request and queued_request.message
+            or (can_select and "可随时选择关卡；切换会结束当前剧情并重开目标关卡" or selection_reason or LEVEL_UNAVAILABLE),
+        level_scope = "anytime_target_selection_native_abort_and_reload",
         level_core_flow_verified = level_flow_verified,
-        level_preparation_entrypoint_live_verified = false,
-        level_diagnostics = level_diagnostic,
-        level_test_ready = level ~= nil,
-        levels = level_catalog(can_select, level and level.maximum),
+        level_interruption_live_verified = level_flow_verified and REVIEWED_INTERRUPTION_PROOF.reviewed == true,
+        level_interruption_live_verified_scope = REVIEWED_INTERRUPTION_PROOF.scope,
+        level_diagnostics = diagnostic, level_test_ready = executable ~= nil,
+        level_execution_ready = executable ~= nil and travel_pending == nil,
+        level_execution_message = execution_reason,
+        level_queued = queued_request ~= nil and queued_request.status == "queued",
+        level_travel_pending = travel_pending ~= nil,
+        level_travel_timeout_seconds = TRAVEL_TIMEOUT_SECONDS,
+        levels = level_catalog(selection),
         verified_features = { coins = current.can_set_coin == true, level = can_select },
     }
+    if queued_request then
+        state.level_request = { id = queued_request.id, serial = queued_request.serial,
+            level_id = queued_request.level_id, status = queued_request.status, message = queued_request.message }
+    end
     if current.coin ~= nil then state.coins = current.coin end
     if current.coin_limit ~= nil then state.coin_limit = current.coin_limit end
     if current.current_level ~= nil then state.current_level = current.current_level end
@@ -682,10 +657,10 @@ function M.coins(request)
 end
 
 -- The marker approves the reviewed core reload chain for this build. It does
--- not assert a visible BeforeStart widget or relax any current readiness gate.
+-- not turn an accepted queued target into a completed scene switch.
 function M.set_level_flow_verified(value)
     level_flow_verified = value == true
-    last_level_message = level_flow_verified and "核心重载链已验证；仅在严格准备窗口或空闲主菜单可选关" or LEVEL_UNAVAILABLE
+    last_level_message = level_flow_verified and "核心重载链已验证；可随时选择目标，安全重载时执行" or LEVEL_UNAVAILABLE
 end
 
 -- Optional target-specific dry run. No new UObject is constructed and no
@@ -693,7 +668,7 @@ end
 -- native getter and may resolve the requested existing DataAsset in memory.
 function M.level_dry_run(request)
     local current = context()
-    local level, reason, diagnostic = level_context(current)
+    local level, reason, diagnostic = level_context(current, true)
     diagnostic.check_mode = "explicit_read_only_dry_run"
     diagnostic.dry_run_only = true
     diagnostic.message = reason or "接口和当前上下文已就绪；尚未执行关卡切换"
@@ -718,19 +693,14 @@ function M.level_dry_run(request)
     return diagnostic
 end
 
-function M.level_test(request)
-    if type(request) ~= "table" or not integer(request.level_id, 1, 5) then
-        return false, "目前仅识别到 1 至 5 的关卡数据编号"
-    end
-    local current = context()
-    local level, reason = level_context(current)
-    if not level then return false, reason end
-    if request.level_id > level.maximum then return false, "该编号超过游戏当前最大关卡数" end
+local function execute_level(request, current, level)
     local valid, data = pcall(game_call, current.progress, "GetGameLevelData", request.level_id)
-    if not valid or not valid_object(data) then return false, "所选关卡数据未能载入，未修改进度" end
     local typed, matches = pcall(object_api, data, "IsA", "/Script/Bacchus.BCS_GameLevelDataAsset")
-    if not typed or matches ~= true then return false, "目标数据不是已核验的关卡资源类型，未修改进度" end
-    last_level_attempt = { requested_level = request.level_id, stage = "preparation_verified",
+    if not valid or not valid_object(data) or not typed or matches ~= true then
+        return false, "目标关卡数据已不可用，未修改进度"
+    end
+    last_level_attempt = { requested_level = request.level_id, request_id = request.id,
+        request_serial = request.serial, stage = "execution_context_verified",
         commands_completed = false, scene_validated = false,
         world_before_address = object_api(level.world, "GetAddress") }
     if level.main then last_level_attempt.main_before_address = object_api(level.main, "GetAddress") end
@@ -752,6 +722,19 @@ function M.level_test(request)
     if read_boolean(current.progress, "IsSaving") ~= false or read_boolean(current.progress, "IsLoading") ~= false
         or not valid_object(W.read(current.progress, "SaveData")) then
         return false, "普通存档仍在准备，未执行选关重置"
+    end
+    -- This is an explicit user-requested interruption, never a snapshot side
+    -- effect. Stop old CBS commands before resetting the progress they use.
+    last_level_attempt.stage = "abort_old_scripts"
+    last_level_attempt.scripts_running_before = read_boolean(level.scripts, "IsAnyScriptRunning")
+    local abort_ok, abort_error = pcall(game_call, level.scripts, "AbortAll")
+    last_level_attempt.abort_all_call_ok = abort_ok
+    last_level_attempt.scripts_running_after = read_boolean(level.scripts, "IsAnyScriptRunning")
+    if not abort_ok or last_level_attempt.scripts_running_after ~= false then
+        return false, "旧剧情未确认全部停止，未重置进度：" .. (abort_ok and "仍有运行脚本" or tostring(abort_error):sub(1, 120))
+    end
+    if read_boolean(current.progress, "IsSaving") ~= false or read_boolean(current.progress, "IsLoading") ~= false then
+        return false, "停止剧情后存取状态发生变化，未执行进度重置，请重新选择目标"
     end
     last_level_attempt.level_before_retry = read_integer(current.progress, "GetCurrentGameLevel")
     last_level_attempt.round_before_retry = read_integer(current.progress, "GetCurrentRoundIndex")
@@ -790,15 +773,65 @@ function M.level_test(request)
         return false, "关卡进度已变更，但原生场景重载命令失败；未报告切换完成"
     end
     pending_level = request.level_id
+    travel_pending = { level_id = request.level_id, serial = request.serial, created_at = os.time(),
+        world_before = last_level_attempt.world_before_address,
+        main_before = last_level_attempt.main_before_address }
     last_level_attempt.stage = "awaiting_reloaded_scene_validation"
     last_level_attempt.commands_completed = true
     last_level_message = "已请求重载至关卡 " .. pending_level .. "，等待新场景确认"
     return true, last_level_message
 end
 
-function M.level(request)
-    if not level_flow_verified then return false, LEVEL_UNAVAILABLE end
-    return M.level_test(request)
+local function enqueue_level(request, require_verified)
+    if require_verified and not level_flow_verified then return false, LEVEL_UNAVAILABLE end
+    if type(request) ~= "table" or not integer(request.level_id, 1, 5) then
+        return false, "目前仅识别到 1 至 5 的关卡数据编号"
+    end
+    local current = context()
+    local selection, reason = level_context(current, false)
+    if not selection then return false, reason end
+    if not selection.targets[request.level_id] then return false, "目标关卡数据未核验，未加入队列" end
+    if type(request.id) == "string" and queued_request and queued_request.id == request.id then
+        return queued_request.status ~= "failed", queued_request.message
+    end
+    request_serial = request_serial + 1
+    queued_request = { id = type(request.id) == "string" and request.id or "local-level-" .. request_serial,
+        serial = request_serial, level_id = request.level_id, status = "queued",
+        message = "已排队关卡 " .. request.level_id .. "；等待安全重载，尚未切换" }
+    last_level_message = queued_request.message
+    return true, queued_request.message
+end
+
+function M.level_test(request) return enqueue_level(request, false) end
+function M.level(request) return enqueue_level(request, true) end
+
+-- main.lua calls this on the game thread. Only an explicit queued request can
+-- reach the mutating native chain; failed attempts are never replayed by tick.
+function M.tick()
+    local now = os.time()
+    if now - last_tick_at < 2 then return end
+    last_tick_at = now
+    local current = context()
+    if observe_travel(current) == "timeout" then return end
+    if not queued_request or queued_request.status ~= "queued" then return end
+    if travel_pending then
+        queued_request.message = "已排队关卡 " .. queued_request.level_id .. "；等待上一次场景重载完成"
+        return
+    end
+    local level, reason = level_context(current, true)
+    if not level then
+        queued_request.message = "已排队关卡 " .. queued_request.level_id .. "；" .. tostring(reason)
+        return
+    end
+    local request = queued_request
+    request.status, request.message = "executing", "正在结束旧剧情并重载目标关卡"
+    local called, ok, message = pcall(execute_level, request, current, level)
+    if not called then ok, message = false, "选关调用异常：" .. tostring(ok):sub(1, 220) end
+    if queued_request and queued_request.serial == request.serial then
+        queued_request.status = ok and "awaiting_scene" or "failed"
+        queued_request.message = message or "选关未返回可确认结果"
+        last_level_message = queued_request.message
+    end
 end
 
 M.handlers = { coins = M.coins, level = M.level }

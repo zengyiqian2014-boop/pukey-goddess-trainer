@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "scope": {
+    "game_build": 27229662,
+    "engine": "UE 5.8.4",
+    "mode": "normal",
+    "host": "macOS Apple Silicon",
+    "game_runtime": "Windows game build via Wine",
+    "ue4ss": "v4.0.0",
+    "native_Windows_host_tested": false
+  },
+  "reviewed_evidence": "two local live-test records; public summary contains selected verification results only",
+  "historical_interruption_flow_verified": true,
+  "cases": [
+    {
+      "scenario": "room_without_director",
+      "scenario_basis": "operator observed room before sitting and reported missing director",
+      "target_level": 3,
+      "level_before": 3,
+      "level_after": 3,
+      "level_round_before": 2,
+      "level_round_after": 1,
+      "queued_request_acknowledged": true,
+      "scripts_running_before_abort": false,
+      "abort_all_call_ok": true,
+      "scripts_running_after_abort": false,
+      "retry_script_completed": true,
+      "retry_script_state": 4,
+      "reset_return": true,
+      "reset_return_type": "boolean",
+      "reload_script_completed": true,
+      "reload_script_state": 4,
+      "request_status": "completed",
+      "target_progress_and_new_world_observed": true,
+      "full_scene_acceptance_validated": false,
+      "three_card_modes_still_enabled": true
+    },
+    {
+      "scenario": "active_CBS_script",
+      "scenario_basis": "native IsAnyScriptRunning readback before AbortAll",
+      "target_level": 3,
+      "level_before": 3,
+      "level_after": 3,
+      "level_round_before": 1,
+      "level_round_after": 1,
+      "queued_request_acknowledged": true,
+      "scripts_running_before_abort": true,
+      "abort_all_call_ok": true,
+      "scripts_running_after_abort": false,
+      "retry_script_completed": true,
+      "retry_script_state": 4,
+      "reset_return": true,
+      "reset_return_type": "boolean",
+      "reload_script_completed": true,
+      "reload_script_state": 4,
+      "request_status": "completed",
+      "target_progress_and_new_world_observed": true,
+      "full_scene_acceptance_validated": false,
+      "three_card_modes_still_enabled": true
+    }
+  ],
+  "same_game_process_after_both_reloads": {
+    "value": true,
+    "basis": "operator report"
+  },
+  "not_yet_proven": [
+    "other target levels individually",
+    "other game modes",
+    "native Windows host execution"
+  ],
+  "limits": [
+    "ACK confirms queue acceptance; completion additionally required target progress and a new world.",
+    "Per-attempt scene_validated remained false; this receipt does not claim full visual, opponent, or story acceptance for every scene.",
+    "No third game operation was performed while preparing this summary."
+  ]
+}

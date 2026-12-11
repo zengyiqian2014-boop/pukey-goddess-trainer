@@ -20,7 +20,7 @@ def common(target: Path) -> None:
     shutil.copy2(ROOT / "scripts/install_backend.py", target / "scripts/install_backend.py")
     (target / "docs").mkdir()
     for name in ("RELEASE_NOTES_0.4.1.md", "LIMITATIONS.md", "validation-macos.json",
-                 "validation-windows.json", "capsule-macos.png", "panel-macos.png"):
+                 "validation-windows.json", "validation-level.json", "capsule-macos.png", "panel-macos.png"):
         if (ROOT / "docs" / name).is_file():
             shutil.copy2(ROOT / "docs" / name, target / "docs" / name)
 

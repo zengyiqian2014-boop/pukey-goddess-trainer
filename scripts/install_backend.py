@@ -30,9 +30,9 @@ LUA_FILES = (
 )
 NOTICES = ("LICENSE", "NOTICE.md")
 LEVEL_FLOW_MARKER = "level-flow-verified.txt"
-# Flip only after the revised in-round transition has passed its live test.
-# Recognizing the executable alone is not approval of a new transition flow.
-LEVEL_FLOW_RELEASE_APPROVED = False
+# Reviewed native reload flow passed live room and active-dialogue transitions
+# to level 3 on this exact executable. Other target levels remain unvalidated.
+LEVEL_FLOW_RELEASE_APPROVED = True
 LEVEL_FLOW_BUILDS = {
     (151353856, "498b3bd52c0a5b8131d474858ada084de1a419ed41862414fde3948dd8784297"): "27229662",
 }

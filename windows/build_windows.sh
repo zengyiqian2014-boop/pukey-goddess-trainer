@@ -11,4 +11,5 @@ mkdir -p build dist
   -municode -mwindows -static -static-libgcc -static-libstdc++ \
   TrainerWin.cpp build/TrainerWin.res.o -o dist/PukeyGoddessTrainer.exe \
   -lcomctl32 -lshell32 -luser32 -lgdi32 -lole32 -ldwmapi
+cp vendor/nlohmann/LICENSE.MIT dist/LICENSE-nlohmann-json.txt
 echo "Built $PUKEY_WINDOWS_SOURCE_DIR/dist/PukeyGoddessTrainer.exe"

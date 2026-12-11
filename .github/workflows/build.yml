@@ -3,7 +3,9 @@ name: Build and verify
 on:
   push:
     branches: [main]
+    paths: ['backend/**', 'macos/**', 'windows/**', 'scripts/**', 'tests/**', '.github/workflows/**']
   pull_request:
+    paths: ['backend/**', 'macos/**', 'windows/**', 'scripts/**', 'tests/**', '.github/workflows/**']
   workflow_dispatch:
 
 permissions:

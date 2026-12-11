@@ -174,7 +174,7 @@ inline bool validateRequest(const Json& source, const Json& state, Json& clean, 
         const auto& id = item(source,"level_id");
         const auto& level = findEntry(item(state,"levels"),id);
         if (!integer(id,INT32_MIN,INT32_MAX) || level.is_null() || (item(level,"available").is_boolean() && !yes(item(level,"available"))))
-            return fail("所选关卡或开局准备入口当前不可用");
+            return fail("所选关卡当前不可用，请刷新游戏状态");
         clean["level_id"] = id;
     }
     return true;
