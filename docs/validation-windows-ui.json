@@ -1,10 +1,11 @@
 {
-  "release_version": "0.4.2",
-  "source_commit": "c6c9d9aa16b9de914b24800492a1abd75ad7b482",
-  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48709585745",
+  "release_version": "0.4.3",
+  "source_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
+  "tested_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
+  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555",
   "game_runtime_tested": false,
   "gameplay_tested": false,
-  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48709585745/job/149729214777",
+  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555/job/149748432254",
   "ok": true,
   "native_ui_interaction_tested": true,
   "manual_desktop_acceptance": false,
@@ -18,7 +19,7 @@
     "width": 72
   },
   "dpi": 96,
-  "check_count": 152,
+  "check_count": 165,
   "checks": {
     "ack_timer_does_not_reread_state_snapshot": true,
     "activation_does_not_autoexpand": true,
@@ -75,6 +76,16 @@
     "coins_matching_ack_displayed": true,
     "coins_native_control_request_json": true,
     "coins_pending_not_success": true,
+    "expanded_banner_effective_signed_readings": true,
+    "expanded_banner_empty_without_state": true,
+    "expanded_banner_hides_with_panel_hide_action": true,
+    "expanded_banner_is_visible_child_of_expanded_panel": true,
+    "expanded_banner_missing_cups_clear_old_values": true,
+    "expanded_banner_negative_reading_updates": true,
+    "expanded_banner_stays_below_allow_above_tabs_during_page_scroll": true,
+    "expanded_banner_stays_hidden_on_capsule_restore": true,
+    "expanded_banner_updates_while_modifications_paused": true,
+    "expanded_banner_updates_while_open": true,
     "f5_duplicate_burst_hides_once": true,
     "f5_restore_capsule_only": true,
     "f6_duplicate_burst_expands_once": true,
@@ -138,6 +149,7 @@
     "own_hwnd_png_capsule-live": true,
     "own_hwnd_png_capsule-missing": true,
     "own_hwnd_png_capsule-stale": true,
+    "own_hwnd_png_expanded-banner-live": true,
     "own_hwnd_png_expanded-cards-bottom": true,
     "own_hwnd_png_expanded-offline": true,
     "own_hwnd_png_expanded-page-0": true,
@@ -166,7 +178,9 @@
     "rules_catalog_matching_ack_displayed": true,
     "rules_catalog_native_control_request_json": true,
     "rules_catalog_pending_not_success": true,
+    "short_high_dpi_viewport_keeps_pages_above_footer": true,
     "stale_state_clears_capsule_and_disables_controls": true,
+    "stale_state_clears_expanded_banner": true,
     "test_does_not_capture_or_restore_other_app_focus": true,
     "timeout_native_control_request_json": true,
     "timeout_pending_not_success": true,
@@ -174,7 +188,7 @@
     "wrong_ack_keeps_ui_pending": true
   },
   "failures": [],
-  "own_hwnd_images_generated": 9,
+  "own_hwnd_images_generated": 10,
   "published_fixture_images": [
     {
       "file": "capsule-windows.png",
@@ -187,13 +201,14 @@
       "file": "panel-windows.png",
       "width": 560,
       "height": 708,
-      "sha256": "8bb9defcb8421d7943a115c22bac747b626903f831a643efdeccda1f5cb38237",
+      "sha256": "e2f08a29decaa575484bcd708c79cd25e1ba7c630620813b43e0231d6b8596c3",
       "data": "isolated fixtures; own HWND only"
     }
   ],
   "visual_review": {
     "checkbox_labels_white_and_readable": true,
     "signed_center_reading_visible": true,
+    "fixed_banner_below_modify_above_tabs": true,
     "method": "Inspected this run's own-HWND fixture PNGs; no desktop or third-party capture."
   }
 }

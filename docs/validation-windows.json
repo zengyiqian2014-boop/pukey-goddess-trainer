@@ -1,14 +1,16 @@
 {
-  "release_version": "0.4.2",
-  "source_commit": "c6c9d9aa16b9de914b24800492a1abd75ad7b482",
-  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48709585745",
+  "release_version": "0.4.3",
+  "source_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
+  "tested_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
+  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555",
   "game_runtime_tested": false,
   "gameplay_tested": false,
-  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48709585745/job/149729214777",
+  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555/job/149748432254",
   "compiler": "Microsoft Visual C++ C++17 /MT /W4 /WX",
   "ok": true,
   "windows_native_process_test_passed": true,
   "native_ui_interaction_tested": true,
+  "native_ui_check_count": 165,
   "native_ui_report": "validation-windows-ui.json",
   "scope": "Windows hosted runner native build, isolated JSON protocol, own-HWND fixture UI, and separate OS hotkey registration/duplicate-instance checks. No Windows game runtime or manual gameplay acceptance.",
   "self_test_scope": "Headless protocol only; native UI results are in the separate linked report.",
@@ -61,8 +63,8 @@
   },
   "release_executable": {
     "file": "windows/dist/PukeyGoddessTrainer.exe",
-    "sha256": "9f8c65f28424e975bca6fff2e5025cb9da3e9dd154eab7edd80386f9dd981a6a",
-    "bytes": 796160,
+    "sha256": "69353ee9c188f37d0d1399c0a841412f4e906bf78236af36ab39e4caeabbebfa",
+    "bytes": 801792,
     "origin": "Unmodified windows-x64 artifact from this CI run"
   }
 }
