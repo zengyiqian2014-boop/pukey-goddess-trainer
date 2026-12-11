@@ -29,7 +29,7 @@ namespace {
 constexpr UINT kTick = 1, kAckTickTimer = 2, kTrayMessage = WM_APP + 1;
 constexpr UINT kRefreshMilliseconds = 200;
 constexpr UINT kAckPollMilliseconds = 50;
-constexpr char kVersion[] = "0.4.3";
+constexpr char kVersion[] = "0.4.4";
 constexpr int kF5 = 1, kF6 = 2;
 constexpr ULONGLONG kHotkeyDuplicateWindowMs = 180;
 constexpr COLORREF kBackground = RGB(10,16,22), kText = RGB(229,233,236), kMuted = RGB(164,173,181), kTeal = RGB(79,222,207);

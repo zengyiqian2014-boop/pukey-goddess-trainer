@@ -8,7 +8,7 @@ import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 DIST = ROOT / "dist"
 
 
@@ -20,7 +20,7 @@ def common(target: Path) -> None:
     (target / "scripts").mkdir()
     shutil.copy2(ROOT / "scripts/install_backend.py", target / "scripts/install_backend.py")
     (target / "docs").mkdir()
-    for name in ("RELEASE_NOTES_0.4.3.md", "LIMITATIONS.md", "validation-macos.json",
+    for name in ("RELEASE_NOTES_0.4.4.md", "LIMITATIONS.md", "validation-macos.json",
                  "validation-windows.json", "validation-windows-ui.json", "validation-windows-setup.json",
                  "validation-level.json", "validation-latency.json", "capsule-macos.png", "panel-macos.png"):
         if (ROOT / "docs" / name).is_file():

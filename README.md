@@ -1,10 +1,10 @@
 # 酒鬼女神修改器 · Pukey Goddess Trainer
 
-**0.4.3 预览版**，用于《PUKEY GODDESS SHOT TRICK / 酒鬼女神的酒诡》的本地单人游戏。
+**0.4.4 预览版**，用于《PUKEY GODDESS SHOT TRICK / 酒鬼女神的酒诡》的本地单人游戏。
 提供 Windows Win32 界面、macOS 原生面板与共用 UE4SS Lua 后端。
 
 [下载预览版](https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/releases) ·
-[版本限制](docs/LIMITATIONS.md) · [发布说明](docs/RELEASE_NOTES_0.4.3.md) · [许可](LICENSE)
+[版本限制](docs/LIMITATIONS.md) · [发布说明](docs/RELEASE_NOTES_0.4.4.md) · [许可](LICENSE)
 
 Mac 版原生部分是控制面板；游戏仍通过 Wine/Sikarugir 运行，**不是游戏的 macOS 移植版**。
 本包不包含游戏、Wine、D3DMetal、Steam 或玩家存档。Windows 一键包附官方 UE4SS v4.0.0 最小离线前置及原许可；安装前校验固定文件清单与 SHA256。
@@ -55,6 +55,7 @@ Mac 隔离界面报告见 [validation-macos.json](docs/validation-macos.json)，
 
 `F5` 完全隐藏/恢复为收起胶囊，`F6` 展开/收起；Mac 媒体键模式可能需要配合 `Fn`。
 收起胶囊大小为 72 × 228；隐藏或收起时释放展开面板的键盘焦点。
+Mac 上 F6 只显示不激活应用的浮窗，点击输入框后才按需接收键盘；收起／隐藏通过 AppKit 释放焦点。
 展开面板顶部、连接状态及“允许修改”下方固定显示三杯酒度横幅；滚动功能内容时仍可见。
 横幅与收起胶囊使用同一份实时值，保留负数；缺杯、未连接或状态过期时显示“—”。
 

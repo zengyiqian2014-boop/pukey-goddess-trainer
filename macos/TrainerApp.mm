@@ -27,6 +27,7 @@ constexpr OSType kTrainerHotkeySignature = 0x42435452;
 int gPreviewExitCode = 0;
 NSDictionary *__strong gInstanceLockTestResult = nil;
 NSURL *__strong gIPCOverride = nil;
+BOOL gStartHidden = NO;
 
 NSString *NormalizeIPCPath(NSString *selected) {
     NSString *path = [[selected stringByExpandingTildeInPath] stringByStandardizingPath];
@@ -448,7 +449,6 @@ bool ReadFiniteNumber(NSTextField *input, NSNumber **result) {
     NSButton *_allowModify;
     NSTextField *_hotkeyLabel;
     NSStatusItem *_statusItem;
-    NSRunningApplication *_previousApplication;
     NSPoint _anchor;
     BOOL _expanded;
     BOOL _hidden;
@@ -608,7 +608,7 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     } else _client = std::make_unique<TrainerIPC>();
     UILog([NSString stringWithFormat:@"launched pid=%d preview=%d self_test=%d", NSProcessInfo.processInfo.processIdentifier, _previewMode, _selfTestMode]);
     _window = [[TrainerPanel alloc] initWithContentRect:NSMakeRect(0, 0, 510, 820)
-        styleMask:NSWindowStyleMaskBorderless
+        styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
     _window.title = @"酒鬼女神 · 单人修改器";
     [self configurePanel:_window acceptsKey:YES];
@@ -862,12 +862,17 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     [[NSRunLoop mainRunLoop] addTimer:_ackTimer forMode:NSRunLoopCommonModes];
     BOOL wasExpanded = [NSUserDefaults.standardUserDefaults boolForKey:@"TrainerPanelExplicitStateChosen"]
         && [NSUserDefaults.standardUserDefaults boolForKey:@"TrainerPanelExpanded"];
-    [self setExpanded:wasExpanded activate:NO source:@"startup_saved_user_choice"];
+    if (gStartHidden) {
+        _hidden = YES;
+        _expanded = NO;
+        [self publishUIStatus];
+    } else [self setExpanded:wasExpanded activate:NO source:@"startup_saved_user_choice"];
 }
 
 - (void)configurePanel:(TrainerPanel *)panel acceptsKey:(BOOL)acceptsKey {
     panel.allowsKey = acceptsKey;
     panel.floatingPanel = YES;
+    panel.becomesKeyOnlyIfNeeded = YES;
     panel.level = NSStatusWindowLevel;
     panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
     panel.hidesOnDeactivate = NO;
@@ -1046,26 +1051,16 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     _expanded = expanded;
     _hidden = NO;
     if (expanded) {
-        if (activate && !_selfTestMode) {
-            NSRunningApplication *frontmost = NSWorkspace.sharedWorkspace.frontmostApplication;
-            if (frontmost && frontmost.processIdentifier != NSProcessInfo.processInfo.processIdentifier) _previousApplication = frontmost;
-        }
-        // Keep a visible panel throughout the handoff. Never hide both first.
-        if (activate) {
-            [NSApp activateIgnoringOtherApps:YES];
-            [_window makeKeyAndOrderFront:nil];
-        } else [_window orderFrontRegardless];
+        // This nonactivating panel can borrow keyboard focus without changing
+        // the frontmost app. F6 only orders it forward; editable fields request
+        // key focus when clicked. Never activate the app or switch Spaces here.
+        if (activate) [_window makeKeyAndOrderFront:nil];
+        else [_window orderFrontRegardless];
         [_pillWindow orderOut:nil];
     } else {
-        BOOL shouldRestore = activate && !_selfTestMode && NSApp.isActive;
         [_pillWindow orderFrontRegardless];
         // orderOut handles key-window resignation through AppKit's lifecycle.
         [_window orderOut:nil];
-        if (shouldRestore && _previousApplication && !_previousApplication.terminated) {
-            [_previousApplication activateWithOptions:0];
-        }
-        if (!_selfTestMode && NSApp.isActive) [NSApp deactivate];
-        _previousApplication = nil;
     }
     [self saveAnchor];
     [self publishUIStatus];
@@ -1089,6 +1084,14 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     __block NSUInteger step = 0;
     __block NSUInteger transitions = 0;
     __block BOOL inputPassed = NO;
+    __block BOOL nativeTextInputPassed = NO;
+    __block NSUInteger appActivations = 0, spaceChanges = 0;
+    BOOL initiallyActive = NSApp.isActive;
+    pid_t initialFrontmostPID = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    id activationObserver = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification
+        object:NSApp queue:nil usingBlock:^(NSNotification *note) { (void)note; appActivations++; }];
+    id spaceObserver = [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification
+        object:nil queue:nil usingBlock:^(NSNotification *note) { (void)note; spaceChanges++; }];
     NSMutableArray *failures = [NSMutableArray array];
     if (![gInstanceLockTestResult[@"ok"] boolValue]) [failures addObject:@"single-instance isolated process test failed"];
     NSFileManager *files = NSFileManager.defaultManager;
@@ -1257,6 +1260,11 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     NSUInteger serial = _transitionSerial;
     for (NSUInteger repeat = 0; repeat < 8; ++repeat) dispatchHotkeyEvent(1, kEventHotKeyPressed);
     BOOL repeatEdgePassed = _expanded && _transitionSerial == serial + 1;
+    BOOL nonactivatingPanelPassed = (_window.styleMask & NSWindowStyleMaskNonactivatingPanel) != 0
+        && _window.becomesKeyOnlyIfNeeded && _window.canBecomeKeyWindow && !_window.canBecomeMainWindow;
+    BOOL f6PreservesKeyFocus = !_window.keyWindow && !_pillWindow.keyWindow;
+    BOOL f6PreservesFrontmost = NSApp.isActive == initiallyActive
+        && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == initialFrontmostPID;
     dispatchHotkeyEvent(1, kEventHotKeyReleased);
     dispatchHotkeyEvent(1, kEventHotKeyPressed);
     repeatEdgePassed = repeatEdgePassed && !_expanded && _transitionSerial == serial + 2;
@@ -1301,6 +1309,8 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     if (!bannerInitialPassed || !bannerUpdatePassed || !bannerFixedHeaderPassed || !bannerTextFitPassed
         || !bannerUnavailablePassed || !bannerStalePassed)
         [failures addObject:@"fixed top reading banner failed live/negative/fallback/scroll/paused/stale checks"];
+    if (!nonactivatingPanelPassed || !f6PreservesKeyFocus || !f6PreservesFrontmost)
+        [failures addObject:@"F6 view mode changed app/key focus or lacks a nonactivating panel"];
     NSTimer *testTimer = [NSTimer timerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer) {
         BOOL desired = (step % 2) == 0;
         [self setExpanded:desired activate:desired];
@@ -1312,14 +1322,36 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
             self->_coinsValue.enabled = YES;
             self->_coinsValue.stringValue = @"123";
             inputPassed = [self->_window makeFirstResponder:self->_coinsValue] && self->_coinsValue.currentEditor != nil;
+            NSText *editor = self->_coinsValue.currentEditor;
+            if (inputPassed && [editor isKindOfClass:NSTextView.class]) {
+                [(NSTextView *)editor setSelectedRange:NSMakeRange(editor.string.length, 0)];
+                NSEvent *key = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+                    timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:self->_window.windowNumber
+                    context:nil characters:@"4" charactersIgnoringModifiers:@"4" isARepeat:NO keyCode:kVK_ANSI_4];
+                [self->_window sendEvent:key];
+                nativeTextInputPassed = [editor.string isEqualToString:@"1234"] && self->_coinsValue.needsPanelToBecomeKey
+                    && NSApp.isActive == initiallyActive
+                    && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == initialFrontmostPID;
+            }
             self->_coinsValue.enabled = NO;
         }
         step++;
         if (step < 80) return;
         [timer invalidate];
         if (!inputPassed) [failures addObject:@"expanded panel input did not accept first responder"];
+        BOOL noAppActivation = appActivations == 0 && NSApp.isActive == initiallyActive;
+        BOOL noSpaceChange = spaceChanges == 0;
+        BOOL frontmostPreserved = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == initialFrontmostPID;
+        if (!nativeTextInputPassed || !noAppActivation || !noSpaceChange || !frontmostPreserved)
+            [failures addObject:@"native field input or nonactivating app/Space preservation failed"];
+        [NSNotificationCenter.defaultCenter removeObserver:activationObserver];
+        [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:spaceObserver];
         NSDictionary *report = @{@"ok":@(failures.count == 0), @"transitions":@(transitions),
             @"input_passed":@(inputPassed), @"failures":failures,
+            @"nonactivating_panel_passed":@(nonactivatingPanelPassed),@"f6_preserves_key_focus_passed":@(f6PreservesKeyFocus),
+            @"f6_preserves_frontmost_passed":@(f6PreservesFrontmost),@"native_text_input_passed":@(nativeTextInputPassed),
+            @"no_app_activation_passed":@(noAppActivation),@"no_space_change_passed":@(noSpaceChange),
+            @"frontmost_preserved_passed":@(frontmostPreserved),@"app_activation_count":@(appActivations),@"space_change_count":@(spaceChanges),
             @"pid":@(NSProcessInfo.processInfo.processIdentifier),
             @"valid_state_passed":@(validStatePassed),@"unavailable_state_passed":@(unavailableStatePassed),
             @"alcohol_slot_request_passed":@(slotRequestPassed),@"isolated_ui_requests_sent":@4,
@@ -1352,7 +1384,7 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     NSString *source = [sender isKindOfClass:NSString.class] ? sender :
         ([sender isKindOfClass:NSMenuItem.class] ? @"status_menu" : @"collapse_button");
     if (!_previewMode && !_selfTestMode) [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"TrainerPanelExplicitStateChosen"];
-    [self setExpanded:_hidden ? YES : !_expanded activate:YES source:source];
+    [self setExpanded:_hidden ? YES : !_expanded activate:NO source:source];
 }
 
 - (void)toggleHidden:(id)sender {
@@ -1361,15 +1393,10 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     if (!_previewMode && !_selfTestMode) [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"TrainerPanelExplicitStateChosen"];
     if (!_hidden) {
         _transitionSerial++;
-        BOOL shouldRestore = !_selfTestMode && NSApp.isActive;
         [_window orderOut:nil];
         [_pillWindow orderOut:nil];
         _expanded = NO;
         _hidden = YES;
-        if (shouldRestore && _previousApplication && !_previousApplication.terminated)
-            [_previousApplication activateWithOptions:0];
-        if (!_selfTestMode && NSApp.isActive) [NSApp deactivate];
-        _previousApplication = nil;
         [self saveAnchor];
         [self publishUIStatus];
         UILog([NSString stringWithFormat:@"hidden source=%@ serial=%lu: both own panels ordered out", source, (unsigned long)_transitionSerial]);
@@ -2087,10 +2114,12 @@ int main(int argc, const char *argv[]) {
         for (int index=1; index<argc; ++index) {
             std::string argument(argv[index]);
             if (argument == "--help") {
-                fprintf(stdout,"Pukey Goddess Trainer 0.4.3\n  --ipc-dir PATH   Use a codex_trainer directory (or Wine prefix/wrapper).\n  --render-preview DIR\n  --ui-self-test REPORT.json\n");
+                fprintf(stdout,"Pukey Goddess Trainer 0.4.4\n  --ipc-dir PATH   Use a codex_trainer directory (or Wine prefix/wrapper).\n  --start-hidden   Keep both own panels hidden until F5/F6.\n  --render-preview DIR\n  --ui-self-test REPORT.json\n");
                 return 0;
             }
-            if (argument == "--ipc-dir" || argument == "--prefix") {
+            if (argument == "--start-hidden") {
+                gStartHidden = YES;
+            } else if (argument == "--ipc-dir" || argument == "--prefix") {
                 if (++index >= argc || std::string(argv[index]).rfind("--",0)==0) { fprintf(stderr,"Missing directory argument\n"); return 2; }
                 NSString *path = [NSString stringWithUTF8String:argv[index]];
                 if (!path.length) { fprintf(stderr,"Invalid directory\n"); return 2; }
