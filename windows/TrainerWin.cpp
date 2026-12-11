@@ -29,10 +29,12 @@ namespace {
 constexpr UINT kTick = 1, kAckTickTimer = 2, kTrayMessage = WM_APP + 1;
 constexpr UINT kRefreshMilliseconds = 200;
 constexpr UINT kAckPollMilliseconds = 50;
-constexpr char kVersion[] = "0.4.2";
+constexpr char kVersion[] = "0.4.3";
 constexpr int kF5 = 1, kF6 = 2;
 constexpr ULONGLONG kHotkeyDuplicateWindowMs = 180;
 constexpr COLORREF kBackground = RGB(10,16,22), kText = RGB(229,233,236), kMuted = RGB(164,173,181), kTeal = RGB(79,222,207);
+constexpr COLORREF kBannerBackground = RGB(18,31,38);
+constexpr int kBannerTop = 149, kBannerHeight = 36, kTabsTop = 197, kPageTop = 232, kFooterReserve = 72;
 
 std::wstring wide(const std::string& s) {
     if (s.empty()) return {};
@@ -167,12 +169,12 @@ class App {
     trainer::IpcClient ipc_;
     trainer::State state_;
     trainer::Toggles toggles_;
-    HWND expanded_=nullptr,pill_=nullptr,tabs_=nullptr,allow_=nullptr;
+    HWND expanded_=nullptr,pill_=nullptr,tabs_=nullptr,allow_=nullptr,glassBanner_=nullptr;
     std::array<Page,4> pages_;
     std::map<int,HWND> controls_;
     Combo drinks_,cards_,rules_,fields_,levels_;
     HFONT font_=nullptr,bold_=nullptr,titleFont_=nullptr,pillFont_=nullptr,pillValueFont_=nullptr,small_=nullptr;
-    HBRUSH brush_=nullptr,editBrush_=nullptr;
+    HBRUSH brush_=nullptr,editBrush_=nullptr,bannerBrush_=nullptr;
     UINT dpi_=96;
     bool expanded=false,hidden=false,allowed=true,programmaticMove_=false,quitting_=false,dragging_=false,dragMoved_=false;
     POINT anchor_{8,8},dragStart_{},dragOrigin_{};
@@ -308,9 +310,10 @@ class App {
         RECT box{}; GetClientRect(expanded_,&box);
         MoveWindow(allow_,S(24),S(115),S(490),S(28),TRUE);
         MoveWindow(controls_[Collapse],box.right-S(58),S(22),S(32),S(30),TRUE);
-        MoveWindow(tabs_,S(14),S(155),box.right-S(28),S(30),TRUE);
-        int height=std::max(S(100),static_cast<int>(box.bottom)-S(262));
-        for (auto& page:pages_) { MoveWindow(page.window,S(14),S(190),box.right-S(28),height,TRUE); scroll(page,page.scroll); }
+        MoveWindow(glassBanner_,S(24),S(kBannerTop),box.right-S(48),S(kBannerHeight),TRUE);
+        MoveWindow(tabs_,S(14),S(kTabsTop),box.right-S(28),S(30),TRUE);
+        int height=std::max(0,static_cast<int>(box.bottom)-S(kPageTop+kFooterReserve));
+        for (auto& page:pages_) { MoveWindow(page.window,S(14),S(kPageTop),box.right-S(28),height,TRUE); scroll(page,page.scroll); }
         HRGN region=CreateRoundRectRgn(0,0,box.right+1,box.bottom+1,S(24),S(24)); SetWindowRgn(expanded_,region,TRUE);
         RECT pill{}; GetClientRect(pill_,&pill); SetWindowRgn(pill_,CreateRoundRectRgn(0,0,pill.right+1,pill.bottom+1,S(72),S(72)),TRUE);
     }
@@ -391,6 +394,9 @@ class App {
             auto name=wide(trainer::text(glass,"name")); full[static_cast<std::size_t>(n)]=shortName+L"杯："+(name.empty()?L"":name+L" · ")+degree;
         }
         label(GlassReadings,full[0]+L"\r\n"+full[1]+L"\r\n"+full[2]);
+        // The fixed header and capsule use the same fresh effective readings.
+        setText(glassBanner_,glasses_[0]+L"    ·    "+glasses_[1]+L"    ·    "+glasses_[2]);
+        InvalidateRect(glassBanner_,nullptr,FALSE);
         label(GlassesReason,!state_.connected ? L"连接不可用，实时读数已清空" : count ? L"当前有 "+std::to_wstring(count)+L" 杯实际读数" : L"酒杯尚未摆上桌；等待发酒");
         InvalidateRect(pill_,nullptr,FALSE);
     }
@@ -556,7 +562,12 @@ class App {
         case WM_PAINT: paint(window); return 0;
         case WM_PRINT: case WM_PRINTCLIENT: if(w) printOwnClient(window,reinterpret_cast<HDC>(w)); return 0;
         case WM_ERASEBKGND: return 1;
-        case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: SetTextColor(reinterpret_cast<HDC>(w),kText); SetBkColor(reinterpret_cast<HDC>(w),kBackground); return reinterpret_cast<LRESULT>(brush_);
+        case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: {
+            bool banner=reinterpret_cast<HWND>(l)==glassBanner_;
+            SetTextColor(reinterpret_cast<HDC>(w),banner?(state_.connected?kTeal:kMuted):kText);
+            SetBkColor(reinterpret_cast<HDC>(w),banner?kBannerBackground:kBackground);
+            return reinterpret_cast<LRESULT>(banner?bannerBrush_:brush_);
+        }
         case WM_CTLCOLOREDIT: SetTextColor(reinterpret_cast<HDC>(w),kText); SetBkColor(reinterpret_cast<HDC>(w),RGB(38,44,51)); return reinterpret_cast<LRESULT>(editBrush_);
         case WM_COMMAND: onCommand(LOWORD(w),HIWORD(w)); return 0;
         case WM_NOTIFY:
@@ -611,10 +622,11 @@ public:
         for(HFONT font:{font_,bold_,titleFont_,pillFont_,pillValueFont_,small_}) if(font) DeleteObject(font);
         if(brush_) DeleteObject(brush_);
         if(editBrush_) DeleteObject(editBrush_);
+        if(bannerBrush_) DeleteObject(bannerBrush_);
     }
     bool initialize() {
         dpi_=GetDpiForSystem();
-        brush_=CreateSolidBrush(kBackground); editBrush_=CreateSolidBrush(RGB(38,44,51)); fonts();
+        brush_=CreateSolidBrush(kBackground); editBrush_=CreateSolidBrush(RGB(38,44,51)); bannerBrush_=CreateSolidBrush(kBannerBackground); fonts();
         WNDCLASSEXW cls{}; cls.cbSize=sizeof(cls); cls.style=CS_DROPSHADOW; cls.lpfnWndProc=windowProc; cls.hInstance=instance_;
         cls.hCursor=LoadCursorW(nullptr,IDC_ARROW); cls.hIcon=LoadIconW(nullptr,IDI_APPLICATION); cls.hbrBackground=brush_; cls.lpszClassName=L"PukeyTrainerNative041";
         if(!RegisterClassExW(&cls) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return false;
@@ -626,6 +638,9 @@ public:
         allow_=CreateWindowExW(0,L"BUTTON",L"允许修改 · 仅控制后续操作",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,0,0,0,0,expanded_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(Allow)),instance_,nullptr);
         SetWindowTheme(allow_,L"",L"");
         SendMessageW(allow_,WM_SETFONT,reinterpret_cast<WPARAM>(font_),TRUE); SendMessageW(allow_,BM_SETCHECK,BST_CHECKED,0);
+        glassBanner_=CreateWindowExW(0,L"STATIC",L"左 —    ·    中 —    ·    右 —",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_CENTER|SS_CENTERIMAGE|SS_NOPREFIX,0,0,0,0,expanded_,nullptr,instance_,nullptr);
+        if(!glassBanner_) return false;
+        SendMessageW(glassBanner_,WM_SETFONT,reinterpret_cast<WPARAM>(bold_),TRUE);
         controls_[Collapse]=CreateWindowExW(0,L"BUTTON",L"‹",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,0,0,expanded_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(Collapse)),instance_,nullptr);
         SendMessageW(controls_[Collapse],WM_SETFONT,reinterpret_cast<WPARAM>(bold_),TRUE);
         tabs_=CreateWindowExW(0,WC_TABCONTROLW,L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,0,0,expanded_,nullptr,instance_,nullptr);

@@ -107,6 +107,7 @@
         try {
             check(uiTest_ && !f5_ && !f6_ && tray_.cbSize==0,"isolation_no_global_hotkeys_or_tray");
             check(!state_.connected && !IsWindowEnabled(controls_[CoinsApply]),"initial_missing_state_gated");
+            check(windowText(glassBanner_)==L"左 —    ·    中 —    ·    右 —","expanded_banner_empty_without_state");
             check(!expanded && !hidden && IsWindowVisible(pill_) && !IsWindowVisible(expanded_),"initial_nonactivating_capsule");
             check((GetWindowLongPtrW(pill_,GWL_EXSTYLE)&WS_EX_NOACTIVATE)!=0 &&
                 SendMessageW(pill_,WM_MOUSEACTIVATE,0,0)==MA_NOACTIVATE,"capsule_nonactivating_style");
@@ -137,15 +138,28 @@
             check(!expanded && IsWindowVisible(pill_),"activation_does_not_autoexpand");
             publish(); check(state_.connected && IsWindowEnabled(controls_[CoinsApply]),"fresh_fixture_enables_real_controls");
             check(glasses_[0]==L"左 12°" && glasses_[1]==L"中 -5°" && glasses_[2]==L"右 56°","capsule_effective_signed_readings");
+            check(windowText(glassBanner_)==L"左 12°    ·    中 -5°    ·    右 56°","expanded_banner_effective_signed_readings");
             screenshot(pill_,"capsule-live");
+            showExpanded(true);
+            check(GetParent(glassBanner_)==expanded_ && IsWindowVisible(glassBanner_),"expanded_banner_is_visible_child_of_expanded_panel");
+            screenshot(expanded_,"expanded-banner-live");
+            SendMessageW(expanded_,WM_COMMAND,MAKEWPARAM(ToggleHidden,BN_CLICKED),0);
+            check(hidden && !IsWindowVisible(glassBanner_) && !IsWindowVisible(expanded_) && !IsWindowVisible(pill_),"expanded_banner_hides_with_panel_hide_action");
+            SendMessageW(expanded_,WM_COMMAND,MAKEWPARAM(ToggleHidden,BN_CLICKED),0);
+            check(!hidden && !expanded && IsWindowVisible(pill_) && !IsWindowVisible(glassBanner_),"expanded_banner_stays_hidden_on_capsule_restore");
             fixture["glasses"][0]["effective_alcohol"]=-99; publish();
+            check(windowText(glassBanner_).find(L"左 -99°")!=std::wstring::npos,"expanded_banner_negative_reading_updates");
             HDC measure=GetDC(pill_); HGDIOBJ previousFont=SelectObject(measure,pillValueFont_); SIZE extent{};
             GetTextExtentPoint32W(measure,glasses_[0].c_str(),static_cast<int>(glasses_[0].size()),&extent); SelectObject(measure,previousFont); ReleaseDC(pill_,measure);
             RECT pillBox{}; GetClientRect(pill_,&pillBox); check(extent.cx<=pillBox.right-S(4),"capsule_minus99_text_fits");
             fixture["glasses"]=Json::array({{{"slot","left"},{"alcohol",12}}}); publish();
             check(glasses_[1]==L"中 —" && glasses_[2]==L"右 —","missing_cups_display_dashes"); screenshot(pill_,"capsule-missing");
+            check(windowText(glassBanner_)==L"左 12°    ·    中 —    ·    右 —","expanded_banner_missing_cups_clear_old_values");
             fixture["glasses"]=Json::array({{{"slot","left"},{"alcohol",12}},{{"slot","center"},{"alcohol",34},{"effective_alcohol",-5}},{{"slot","right"},{"alcohol",56}}}); publish();
             showExpanded(true); tab(0);
+            fixture["glasses"][1]["effective_alcohol"]=-7; publish();
+            check(IsWindowVisible(glassBanner_) && windowText(glassBanner_)==L"左 12°    ·    中 -7°    ·    右 56°","expanded_banner_updates_while_open");
+            fixture["glasses"][1]["effective_alcohol"]=-5; publish();
             SetFocus(controls_[CoinsEdit]); MSG tabKey{}; tabKey.hwnd=controls_[CoinsEdit]; tabKey.message=WM_KEYDOWN; tabKey.wParam=VK_TAB;
             HWND expectedNext=GetNextDlgTabItem(expanded_,controls_[CoinsEdit],FALSE); processNativeMessage(tabKey);
             check(expectedNext==controls_[CoinsApply] && GetFocus()==expectedNext,"own_native_tab_key_moves_focus");
@@ -204,6 +218,9 @@
                 fixture["features"][entry.first]=true; publish();
             }
             SendMessageW(allow_,BM_CLICK,0,0); check(!allowed && !IsWindowEnabled(controls_[CoinsApply]),"allow_modify_off_gates_controls");
+            fixture["glasses"][1]["effective_alcohol"]=-8; publish();
+            check(!allowed && windowText(glassBanner_).find(L"中 -8°")!=std::wstring::npos,"expanded_banner_updates_while_modifications_paused");
+            fixture["glasses"][1]["effective_alcohol"]=-5; publish();
             auto beforePaused=trainer::readJson(ipc_.directory()/"request.json");
             SendMessageW(pages_[0].window,WM_COMMAND,MAKEWPARAM(CoinsApply,BN_CLICKED),reinterpret_cast<LPARAM>(controls_[CoinsApply]));
             check(!ipc_.busy() && trainer::readJson(ipc_.directory()/"request.json")==beforePaused,"allow_modify_off_blocks_dispatch");
@@ -211,7 +228,8 @@
             // Native tab order includes all enabled input/actions; each page's
             // scroll messages must make its lowest action reachable on screen.
             std::array<int,4> bottoms{{HandLimitApply,OpponentAlcoholApply,RuleValueApply,LevelApply}};
-            bool allTabs=true,allScroll=true;
+            bool allTabs=true,allScroll=true,allBannersFixed=true;
+            RECT fixedBanner{}; GetWindowRect(glassBanner_,&fixedBanner);
             for(int n=0;n<4;++n) {
                 tab(n); check(currentPage_==n && IsWindowVisible(pages_[static_cast<std::size_t>(n)].window),"native_tab_page_"+std::to_string(n));
                 std::vector<HWND> seen; HWND current=nullptr;
@@ -226,22 +244,34 @@
                 for(int step=0;step<5;++step) SendMessageW(pages_[static_cast<std::size_t>(n)].window,WM_VSCROLL,SB_PAGEDOWN,0);
                 RECT buttonRect{},pageRect{}; GetWindowRect(controls_[bottoms[static_cast<std::size_t>(n)]],&buttonRect); GetWindowRect(pages_[static_cast<std::size_t>(n)].window,&pageRect);
                 allScroll=allScroll && buttonRect.top>=pageRect.top && buttonRect.bottom<=pageRect.bottom;
+                RECT bannerRect{},tabsRect{},allowRect{}; GetWindowRect(glassBanner_,&bannerRect); GetWindowRect(tabs_,&tabsRect); GetWindowRect(allow_,&allowRect);
+                allBannersFixed=allBannersFixed && IsWindowVisible(glassBanner_) && GetParent(glassBanner_)==expanded_ &&
+                    EqualRect(&fixedBanner,&bannerRect) && allowRect.bottom<=bannerRect.top && bannerRect.bottom<=tabsRect.top && tabsRect.bottom<=pageRect.top;
                 if(n==0) screenshot(expanded_,"expanded-cards-bottom");
                 for(int step=0;step<5;++step) SendMessageW(pages_[static_cast<std::size_t>(n)].window,WM_VSCROLL,SB_PAGEUP,0);
                 screenshot(expanded_,"expanded-page-"+std::to_string(n));
             }
             check(allTabs,"all_enabled_controls_in_native_tab_order"); check(allScroll,"all_pages_bottom_actions_scroll_reachable");
+            check(allBannersFixed,"expanded_banner_stays_below_allow_above_tabs_during_page_scroll");
             tab(0); scroll(pages_[0],0); SetFocus(controls_[HandLimitEdit]);
             tabKey.hwnd=controls_[HandLimitEdit]; processNativeMessage(tabKey);
             RECT focused{},viewport{}; GetWindowRect(controls_[HandLimitApply],&focused); GetWindowRect(pages_[0].window,&viewport);
             check(GetFocus()==controls_[HandLimitApply] && focused.top>=viewport.top && focused.bottom<=viewport.bottom,"native_tab_scrolls_focused_bottom_action_into_view");
             SetFocus(nullptr);
+            RECT normalFrame{}; GetWindowRect(expanded_,&normalFrame);
+            SetWindowPos(expanded_,nullptr,0,0,normalFrame.right-normalFrame.left,S(360),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+            RECT shortClient{}; GetClientRect(expanded_,&shortClient); POINT footerTop{0,shortClient.bottom-S(67)}; ClientToScreen(expanded_,&footerTop);
+            bool shortPagesClearFooter=true;
+            for(const auto& page:pages_) { RECT bounds{}; GetWindowRect(page.window,&bounds); shortPagesClearFooter=shortPagesClearFooter && bounds.bottom<=footerTop.y; }
+            check(shortPagesClearFooter,"short_high_dpi_viewport_keeps_pages_above_footer");
+            SetWindowPos(expanded_,nullptr,0,0,normalFrame.right-normalFrame.left,normalFrame.bottom-normalFrame.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
             tab(0); editValue(CoinsEdit,L"7"); Json timeout=submitClick(CoinsApply,{{"action","coins"},{"value",7}},"timeout");
             Sleep(1100); ownAck(); check(!ipc_.busy() && resultError_ && result_.find(L"结果未知")!=std::wstring::npos,"ui_timeout_unknown_not_success");
             trainer::writeAtomic(ipc_.directory()/"response.json",{{"id",timeout["id"]},{"ok",true},{"message","late ACK must not overwrite unknown"}},error); ownAck();
             check(resultError_ && result_.find(L"结果未知")!=std::wstring::npos,"late_ack_does_not_overwrite_timeout");
             fs::last_write_time(ipc_.directory()/"state.json",fs::file_time_type::clock::now()-std::chrono::seconds(11)); ownTick();
             check(!state_.connected && !IsWindowEnabled(controls_[CoinsApply]) && glasses_[0]==L"左 —" && glasses_[1]==L"中 —" && glasses_[2]==L"右 —","stale_state_clears_capsule_and_disables_controls");
+            check(windowText(glassBanner_)==L"左 —    ·    中 —    ·    右 —","stale_state_clears_expanded_banner");
             showExpanded(false); screenshot(pill_,"capsule-stale"); showExpanded(true); screenshot(expanded_,"expanded-offline");
             check(previousForeground_==nullptr,"test_does_not_capture_or_restore_other_app_focus");
             check(ackKeptStateSnapshot,"ack_timer_does_not_reread_state_snapshot");

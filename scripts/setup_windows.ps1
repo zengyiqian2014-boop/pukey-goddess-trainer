@@ -19,7 +19,7 @@ function Show-Connection {
 }
 
 try {
-    Write-Host '酒鬼女神修改器 0.4.2 — Windows 安装 / 只读诊断'
+    Write-Host '酒鬼女神修改器 0.4.3 — Windows 安装 / 只读诊断'
     if ($DryRun -and $Check) { throw '-DryRun 与 -Check 不能同时使用。' }
     if ($Ping -and ($DryRun -or $Check)) { throw '-Check / -DryRun 为只读模式，不能同时请求 ping。' }
     if ($ConnectionOnly) {

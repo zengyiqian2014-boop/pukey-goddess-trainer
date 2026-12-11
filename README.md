@@ -1,10 +1,10 @@
 # 酒鬼女神修改器 · Pukey Goddess Trainer
 
-**0.4.2 预览版**，用于《PUKEY GODDESS SHOT TRICK / 酒鬼女神的酒诡》的本地单人游戏。
+**0.4.3 预览版**，用于《PUKEY GODDESS SHOT TRICK / 酒鬼女神的酒诡》的本地单人游戏。
 提供 Windows Win32 界面、macOS 原生面板与共用 UE4SS Lua 后端。
 
 [下载预览版](https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/releases) ·
-[版本限制](docs/LIMITATIONS.md) · [发布说明](docs/RELEASE_NOTES_0.4.2.md) · [许可](LICENSE)
+[版本限制](docs/LIMITATIONS.md) · [发布说明](docs/RELEASE_NOTES_0.4.3.md) · [许可](LICENSE)
 
 Mac 版原生部分是控制面板；游戏仍通过 Wine/Sikarugir 运行，**不是游戏的 macOS 移植版**。
 本包不包含游戏、Wine、D3DMetal、Steam 或玩家存档。Windows 一键包附官方 UE4SS v4.0.0 最小离线前置及原许可；安装前校验固定文件清单与 SHA256。
@@ -16,7 +16,7 @@ Mac 版原生部分是控制面板；游戏仍通过 Wine/Sikarugir 运行，**�
 | 游戏构建 | Steam app `4150720`、public build `27229662`、UE `5.8.4`、Windows x86_64 Shipping |
 | 后端现场 | Apple Silicon M1、Wine/Sikarugir 11、D3DMetal 4 环境验证过本文列明的读回；其它环境未保证 |
 | macOS 面板 | macOS 14.6+，universal `arm64 + x86_64`；完成隔离界面/IPC 自测 |
-| Windows 面板 | Windows 10 1703+ / Windows 11 x64；通过原生 MSVC 构建、152 项原生界面检查及独立进程热键/单实例检查，**尚无真实 Windows 游戏实机验收** |
+| Windows 面板 | Windows 10 1703+ / Windows 11 x64；通过原生 MSVC 构建、原生界面检查及独立进程热键/单实例检查，**尚无真实 Windows 游戏实机验收** |
 | Intel Mac 游戏 | 面板包含 x86_64 架构；游戏兼容层未在 Intel Mac 现场验证 |
 
 Windows 安装器在原生 WinPS 5.1 和 PowerShell 7 各通过 55 项临时目录测试；见 [安装验收](docs/validation-windows-setup.json)。
@@ -55,6 +55,8 @@ Mac 隔离界面报告见 [validation-macos.json](docs/validation-macos.json)，
 
 `F5` 完全隐藏/恢复为收起胶囊，`F6` 展开/收起；Mac 媒体键模式可能需要配合 `Fn`。
 收起胶囊大小为 72 × 228；隐藏或收起时释放展开面板的键盘焦点。
+展开面板顶部、连接状态及“允许修改”下方固定显示三杯酒度横幅；滚动功能内容时仍可见。
+横幅与收起胶囊使用同一份实时值，保留负数；缺杯、未连接或状态过期时显示“—”。
 
 后端实际数值目标每 200ms 采样，面板每 200ms 更新；操作待确认时每 50ms 单独检查 ACK。
 当前 Mac/Wine 的三次只读通信往返为 99～181ms，20 次状态发布间隔为 230～270ms。

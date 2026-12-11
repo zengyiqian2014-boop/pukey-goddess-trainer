@@ -469,6 +469,8 @@ bool ReadFiniteNumber(NSTextField *input, NSNumber **result) {
     UInt32 _hotkeyRepeatLoggedMask;
     NSUInteger _transitionSerial;
     NSArray<NSTextField *> *_pillReadings;
+    NSView *_readingsBanner;
+    NSArray<NSTextField *> *_expandedReadings;
     NSView *_pillStateDot;
     NSTimer *_timer;
     NSTimer *_ackTimer;
@@ -614,7 +616,7 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     _expandedRoot = [[TrainerGlassView alloc] initWithFrame:NSMakeRect(0, 0, 510, 820)];
     _expandedRoot.radius = 26;
     _window.contentView = _expandedRoot;
-    TrainerDragView *header = [[TrainerDragView alloc] initWithFrame:NSMakeRect(0, 0, 510, 202)];
+    TrainerDragView *header = [[TrainerDragView alloc] initWithFrame:NSMakeRect(0, 0, 510, 262)];
     header.autoresizingMask = NSViewWidthSizable;
     [_expandedRoot addSubview:header];
 
@@ -653,7 +655,28 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     _allowModify.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
     [header addSubview:_allowModify];
 
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(14, 202, 482, 548)];
+    // Keep the same live cup values visible above the scrolling controls.
+    _readingsBanner = [[NSView alloc] initWithFrame:NSMakeRect(28, 202, 454, 48)];
+    _readingsBanner.wantsLayer = YES;
+    _readingsBanner.layer.cornerRadius = 12;
+    _readingsBanner.layer.backgroundColor = [NSColor colorWithCalibratedRed:0.31 green:0.87 blue:0.81 alpha:0.08].CGColor;
+    _readingsBanner.layer.borderWidth = 1;
+    _readingsBanner.layer.borderColor = [NSColor colorWithCalibratedRed:0.31 green:0.87 blue:0.81 alpha:0.22].CGColor;
+    NSMutableArray<NSTextField *> *expandedReadings = [NSMutableArray array];
+    NSArray<NSString *> *cupNames = @[@"左杯", @"中杯", @"右杯"];
+    for (NSUInteger index = 0; index < cupNames.count; ++index) {
+        NSTextField *reading = Label([cupNames[index] stringByAppendingString:@"：—"], 14, NSFontWeightSemibold);
+        reading.font = [NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightSemibold];
+        reading.frame = NSMakeRect(12 + index * 145, 14, 140, 20);
+        reading.selectable = NO;
+        [reading setAccessibilityLabel:[cupNames[index] stringByAppendingString:@"实时酒度"]];
+        [_readingsBanner addSubview:reading];
+        [expandedReadings addObject:reading];
+    }
+    _expandedReadings = expandedReadings;
+    [header addSubview:_readingsBanner];
+
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(14, 262, 482, 488)];
     _scrollView = scroll;
     scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     scroll.hasVerticalScroller = YES;
@@ -1111,6 +1134,41 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     NSString *negative = @"左 -99°";
     BOOL negativeReadingFit = [_pillReadings[0].stringValue isEqualToString:negative]
         && [negative sizeWithAttributes:@{NSFontAttributeName:_pillReadings[0].font}].width <= NSWidth(_pillReadings[0].bounds);
+    BOOL bannerInitialPassed = [[_expandedReadings valueForKey:@"stringValue"]
+        isEqualToArray:@[@"左杯：-99°", @"中杯：-5°", @"右杯：99°"]];
+    BOOL bannerTextFitPassed = YES;
+    for (NSTextField *reading in _expandedReadings) {
+        bannerTextFitPassed = bannerTextFitPassed
+            && [reading.stringValue sizeWithAttributes:@{NSFontAttributeName:reading.font}].width <= NSWidth(reading.bounds);
+    }
+    [_expandedRoot layoutSubtreeIfNeeded];
+    [_scrollView.documentView layoutSubtreeIfNeeded];
+    NSRect bannerRect = [_readingsBanner convertRect:_readingsBanner.bounds toView:_expandedRoot];
+    NSRect allowRect = [_allowModify convertRect:_allowModify.bounds toView:_expandedRoot];
+    NSPoint scrollOrigin = _scrollView.contentView.bounds.origin;
+    [_scrollView.contentView scrollToPoint:NSMakePoint(0, MAX(0, NSHeight(_scrollView.documentView.bounds) - NSHeight(_scrollView.contentView.bounds)))];
+    [_scrollView reflectScrolledClipView:_scrollView.contentView];
+    BOOL bannerFixedHeaderPassed = ![_readingsBanner isDescendantOf:_scrollView]
+        && NSMinY(bannerRect) >= NSMaxY(allowRect) && NSMaxY(bannerRect) <= NSMinY(_scrollView.frame)
+        && NSContainsRect(_expandedRoot.bounds, bannerRect)
+        && NSEqualRects(bannerRect, [_readingsBanner convertRect:_readingsBanner.bounds toView:_expandedRoot])
+        && _scrollView.contentView.bounds.origin.y > scrollOrigin.y;
+    [_scrollView.contentView scrollToPoint:scrollOrigin];
+    [_scrollView reflectScrolledClipView:_scrollView.contentView];
+    NSMutableDictionary *changedGlasses = [validFixture mutableCopy];
+    changedGlasses[@"glasses"] = @[@{@"slot":@"left",@"alcohol":@4,@"effective_alcohol":@5},
+        @{@"slot":@"center",@"alcohol":@(-7)}];
+    _allowModify.state = NSControlStateValueOff;
+    [self toggleModification:nil];
+    writeTestJSON(@"state.json", changedGlasses);
+    [self tick:nil];
+    BOOL bannerUpdatePassed = [[_expandedReadings valueForKey:@"stringValue"]
+        isEqualToArray:@[@"左杯：5°", @"中杯：-7°", @"右杯：—"]]
+        && [[_pillReadings valueForKey:@"stringValue"] isEqualToArray:@[@"左 5°", @"中 -7°", @"右 —"]]
+        && !_alcoholButton.enabled;
+    _allowModify.state = NSControlStateValueOn;
+    writeTestJSON(@"state.json", validFixture);
+    [self tick:nil];
     [_ruleFields selectItemAtIndex:1];
     [self ruleFieldSelectionChanged:nil];
     id selectedRule = _rules.selectedItem.representedObject;
@@ -1167,7 +1225,19 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
         && !_cardAlcoholUnlock.enabled && _cardAlcoholUnlock.state == NSControlStateValueOff && _drinks.numberOfItems == 0
         && [_alcoholReason.stringValue containsString:@"等待发酒"] && [_cardsReason.stringValue containsString:@"尚未载入"]
         && [_handCountCurrent.stringValue containsString:@"0 张"] && [_healthReason.stringValue containsString:@"LP 上限为 0"];
+    BOOL bannerUnavailablePassed = [[_expandedReadings valueForKey:@"stringValue"]
+        isEqualToArray:@[@"左杯：—", @"中杯：—", @"右杯：—"]];
     [self renderPreviews:@"/tmp/CodexTrainer-ui-unavailable-state-preview"];
+    writeTestJSON(@"state.json", validFixture);
+    [self tick:nil];
+    BOOL staleFixturePopulated = [_expandedReadings[0].stringValue isEqualToString:@"左杯：-99°"];
+    NSError *staleError = nil;
+    BOOL staleDateSet = [files setAttributes:@{NSFileModificationDate:[NSDate dateWithTimeIntervalSinceNow:-(kFreshSeconds + 1)]}
+        ofItemAtPath:[_selfTestDirectory URLByAppendingPathComponent:@"state.json"].path error:&staleError];
+    [self tick:nil];
+    BOOL bannerStalePassed = staleFixturePopulated && staleDateSet && !staleError && !_state
+        && [[_expandedReadings valueForKey:@"stringValue"] isEqualToArray:@[@"左杯：—", @"中杯：—", @"右杯：—"]]
+        && [[_pillReadings valueForKey:@"stringValue"] isEqualToArray:@[@"左 —", @"中 —", @"右 —"]];
     [files removeItemAtURL:[_selfTestDirectory URLByAppendingPathComponent:@"state.json"] error:nil];
     [self tick:nil];
     BOOL (^dispatchHotkeyEvent)(UInt32, UInt32) = ^BOOL(UInt32 keyID, UInt32 kind) {
@@ -1228,6 +1298,9 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
     if (!callbacksPassed || !hiddenFocusReleased || !compactBoundsPassed) [failures addObject:@"F5/F6 callback, hide focus, or compact bounds failed"];
     if (!repeatEdgePassed || _hotkeyHeldMask != 0) [failures addObject:@"hotkey auto-repeat toggled more than one edge"];
     if (!mouseUpOncePassed || !reopenPreservesState) [failures addObject:@"mouse-up edge or application reopen changed state incorrectly"];
+    if (!bannerInitialPassed || !bannerUpdatePassed || !bannerFixedHeaderPassed || !bannerTextFitPassed
+        || !bannerUnavailablePassed || !bannerStalePassed)
+        [failures addObject:@"fixed top reading banner failed live/negative/fallback/scroll/paused/stale checks"];
     NSTimer *testTimer = [NSTimer timerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer) {
         BOOL desired = (step % 2) == 0;
         [self setExpanded:desired activate:desired];
@@ -1260,6 +1333,9 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
             @"hotkey_repeat_edge_passed":@(repeatEdgePassed),@"mouse_up_once_passed":@(mouseUpOncePassed),
             @"reopen_preserves_state":@(reopenPreservesState),@"held_mask_after_test":@(self->_hotkeyHeldMask),
             @"compact_bounds_passed":@(compactBoundsPassed),@"panel_level":@(self->_pillWindow.level),
+            @"expanded_readings_initial_passed":@(bannerInitialPassed),@"expanded_readings_update_passed":@(bannerUpdatePassed),
+            @"expanded_readings_fixed_header_passed":@(bannerFixedHeaderPassed),@"expanded_readings_text_fit_passed":@(bannerTextFitPassed),
+            @"expanded_readings_unavailable_passed":@(bannerUnavailablePassed),@"expanded_readings_stale_passed":@(bannerStalePassed),
             @"game_requests_sent":@0, @"other_apps_activated":@0, @"global_hotkey_registered":@NO,
             @"explicit_test_exit":@YES};
         NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:nil];
@@ -1554,6 +1630,10 @@ static OSStatus TrainerHotkeyHandler(EventHandlerCallRef next, EventRef event, v
         if (index < _pillReadings.count) {
             _pillReadings[index].stringValue = [NSString stringWithFormat:@"%@ %@", shortNames[index], value];
             _pillReadings[index].textColor = hasValue ? [NSColor colorWithWhite:0.96 alpha:1] : [NSColor colorWithWhite:0.64 alpha:1];
+        }
+        if (index < _expandedReadings.count) {
+            _expandedReadings[index].stringValue = [NSString stringWithFormat:@"%@：%@", names[slot], value];
+            _expandedReadings[index].textColor = hasValue ? [NSColor colorWithWhite:0.96 alpha:1] : [NSColor colorWithWhite:0.64 alpha:1];
         }
     }
     _glassLabel.stringValue = [lines componentsJoinedByString:@"\n"];
@@ -2007,7 +2087,7 @@ int main(int argc, const char *argv[]) {
         for (int index=1; index<argc; ++index) {
             std::string argument(argv[index]);
             if (argument == "--help") {
-                fprintf(stdout,"Pukey Goddess Trainer 0.4.2\n  --ipc-dir PATH   Use a codex_trainer directory (or Wine prefix/wrapper).\n  --render-preview DIR\n  --ui-self-test REPORT.json\n");
+                fprintf(stdout,"Pukey Goddess Trainer 0.4.3\n  --ipc-dir PATH   Use a codex_trainer directory (or Wine prefix/wrapper).\n  --render-preview DIR\n  --ui-self-test REPORT.json\n");
                 return 0;
             }
             if (argument == "--ipc-dir" || argument == "--prefix") {
