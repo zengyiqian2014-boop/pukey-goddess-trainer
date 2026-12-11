@@ -1,11 +1,11 @@
 {
-  "release_version": "0.4.3",
-  "source_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
-  "tested_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
-  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555",
+  "release_version": "0.4.4",
+  "source_commit": "1bc59ff659c2d21f26a7b60fb67ce95ee7639412",
+  "tested_commit": "1bc59ff659c2d21f26a7b60fb67ce95ee7639412",
+  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48748222564",
   "game_runtime_tested": false,
   "gameplay_tested": false,
-  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555/job/149748432254",
+  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48748222564/job/149857141741",
   "compiler": "Microsoft Visual C++ C++17 /MT /W4 /WX",
   "ok": true,
   "windows_native_process_test_passed": true,
@@ -63,7 +63,7 @@
   },
   "release_executable": {
     "file": "windows/dist/PukeyGoddessTrainer.exe",
-    "sha256": "69353ee9c188f37d0d1399c0a841412f4e906bf78236af36ab39e4caeabbebfa",
+    "sha256": "6b44e629fe65582567f202008c1221cc3694f16351754715c127d796c1d2141b",
     "bytes": 801792,
     "origin": "Unmodified windows-x64 artifact from this CI run"
   }

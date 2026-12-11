@@ -1,20 +1,22 @@
 {
-  "release_version": "0.4.3",
-  "source_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
-  "tested_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
-  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555",
+  "release_version": "0.4.4",
+  "source_commit": "1bc59ff659c2d21f26a7b60fb67ce95ee7639412",
+  "tested_commit": "1bc59ff659c2d21f26a7b60fb67ce95ee7639412",
+  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48748222564",
   "game_runtime_tested": false,
   "gameplay_tested": false,
-  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555/job/149748431808",
+  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48748222564/job/149857141433",
   "ok": true,
-  "scope": "Native own-panel isolated macOS UI self-test, 80 own UI transitions and isolated file-lock subprocess checks. No game requests, global hotkey registration or other application activation in this mode.",
+  "scope": "Native own-panel isolated macOS UI self-test, 80 own UI transitions, locally queued NSEvent text input, and isolated file-lock subprocess checks. No game requests, global hotkey registration or other application activation in this mode.",
+  "focus_scope": "F6 view-only expansion preserves app/key/frontmost state. Explicit field editing is a separate phase: AppKit isActive may be true while that field owns keyboard focus. Activation-notification and Space-change counters stay zero, and final app state returns to baseline. This is isolated UI evidence, separate from user live-game acceptance.",
   "manual_desktop_acceptance": false,
   "build_architectures": [
     "x86_64",
     "arm64"
   ],
-  "bundle_short_version": "0.4.3",
-  "bundle_build": "7",
+  "bundle_short_version": "0.4.4",
+  "bundle_build": "9",
+  "agent_app": true,
   "minimum_macos": "14.6",
   "transitions": 80,
   "isolated_ui_requests_sent": 4,
@@ -22,14 +24,21 @@
   "other_apps_activated": 0,
   "global_hotkey_registered_in_isolated_test": false,
   "checks": {
+    "expanded_readings_fixed_header_passed": true,
     "alcohol_range_rejection_passed": true,
     "hotkey_callbacks_passed": true,
     "expanded_readings_update_passed": true,
     "expanded_readings_text_fit_passed": true,
     "compact_bounds_passed": true,
     "card_alcohol_unlock_action_passed": true,
+    "native_text_input_passed": true,
+    "frontmost_preserved_passed": true,
     "negative_reading_fit": true,
+    "f6_preserves_frontmost_passed": true,
+    "no_app_activation_passed": true,
     "hidden_focus_released": true,
+    "nonactivating_panel_passed": true,
+    "no_space_change_passed": true,
     "rules_catalog_action_passed": true,
     "explicit_test_exit": true,
     "rules_catalog_layout_passed": true,
@@ -43,12 +52,26 @@
     "input_passed": true,
     "alcohol_slot_request_passed": true,
     "rules_selection_preserved": true,
+    "f6_preserves_key_focus_passed": true,
     "card_alcohol_unlock_state_passed": true,
-    "expanded_readings_fixed_header_passed": true,
     "card_alcohol_unlock_failure_rollback": true,
     "reopen_preserves_state": true
   },
+  "focus_check_count": 7,
+  "app_activation_count": 0,
+  "space_change_count": 0,
+  "native_input_details": {
+    "app_active": true,
+    "editor_is_first_responder": true,
+    "editor_text": "1234",
+    "window_key": true,
+    "initial_app_active": false,
+    "field_needs_panel_key": true,
+    "frontmost_unchanged": true,
+    "editor_before": "123"
+  },
   "expanded_readings_check_count": 6,
+  "panel_level": 1000,
   "single_instance_lock": {
     "ok": true,
     "first_lock_acquired": true,
@@ -61,13 +84,13 @@
   },
   "failures": [],
   "ci_bundle_archive": {
-    "sha256": "4812ce63aea171fdac4f5d370958b565ec38586b22178d68d9743ad3026e70de",
-    "bytes": 181087
+    "sha256": "2a34a78a219183cab41305396951a967a6cd8e7488f1a0c83e36c51a8a1d9c60",
+    "bytes": 190079
   },
   "ci_app_executable": {
     "file": "Pukey Goddess Trainer.app/Contents/MacOS/Trainer",
-    "sha256": "c66242510e6e4de090aacc10d72ff9cab2f6b45862519109a944bc19c2b01037",
-    "bytes": 543440,
+    "sha256": "df05fb5958e3e5a1a49ba4295a90ca5a0e41b60216140c7479b66d72856e622b",
+    "bytes": 578432,
     "origin": "Unmodified macos-universal build-macos.zip artifact from this CI run"
   }
 }

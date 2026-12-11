@@ -1,11 +1,11 @@
 {
-  "release_version": "0.4.3",
-  "source_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
-  "tested_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
-  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555",
+  "release_version": "0.4.4",
+  "source_commit": "1bc59ff659c2d21f26a7b60fb67ce95ee7639412",
+  "tested_commit": "1bc59ff659c2d21f26a7b60fb67ce95ee7639412",
+  "ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48748222564",
   "game_runtime_tested": false,
   "gameplay_tested": false,
-  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555/job/149748432254",
+  "job_url": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48748222564/job/149857141741",
   "ok": true,
   "native_ui_interaction_tested": true,
   "manual_desktop_acceptance": false,
@@ -195,20 +195,21 @@
       "width": 72,
       "height": 228,
       "sha256": "052bb0ef6a49a6982eb048502bd68f12d935334dcac175db8bf1110f3062f424",
-      "data": "isolated fixtures; own HWND only"
+      "data": "isolated fixtures; own HWND only",
+      "capture_source_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
+      "capture_ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555"
     },
     {
       "file": "panel-windows.png",
       "width": 560,
       "height": 708,
       "sha256": "e2f08a29decaa575484bcd708c79cd25e1ba7c630620813b43e0231d6b8596c3",
-      "data": "isolated fixtures; own HWND only"
+      "data": "isolated fixtures; own HWND only",
+      "capture_source_commit": "611a8066e6afdc8ee117ac1ad8dd0a174271c720",
+      "capture_ci_run": "https://github.com/zengyiqian2014-boop/pukey-goddess-trainer/actions/runs/48715362555"
     }
   ],
   "visual_review": {
-    "checkbox_labels_white_and_readable": true,
-    "signed_center_reading_visible": true,
-    "fixed_banner_below_modify_above_tabs": true,
-    "method": "Inspected this run's own-HWND fixture PNGs; no desktop or third-party capture."
+    "note": "Existing 0.4.3 own-HWND fixture images retained; Windows layout is unchanged in 0.4.4. Capture provenance is recorded per image."
   }
 }
